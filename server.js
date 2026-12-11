@@ -7,6 +7,7 @@ const path = require('path');
 const mongoose = require('mongoose');
 const { connectDB, isDBConnected } = require('./config/db');
 const productRoutes = require('./routes/productRoutes');
+const { isEmailConfigured } = require('./services/emailService');
 const { startPriceChecker, stopPriceChecker } = require('./services/priceChecker');
 
 const app = express();
@@ -65,6 +66,9 @@ app.get('/health', (req, res) => {
     status: dbConnected ? 'OK' : 'DEGRADED',
     service: 'AlertCart',
     database: dbConnected ? 'connected' : 'disconnected',
+    emailConfigured: isEmailConfigured(),
+    cronEnabled: process.env.ENABLE_CRON !== 'false',
+    cronSchedule: process.env.CRON_SCHEDULE || '0 */6 * * *',
     timestamp: new Date().toISOString(),
     uptime: process.uptime(),
   });
