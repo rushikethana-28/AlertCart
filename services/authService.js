@@ -115,12 +115,20 @@ const createUserSessionToken = (user) =>
     exp: Date.now() + USER_SESSION_TTL_MS,
   });
 
+const isAdminEmailMatch = (email) => {
+  if (!email || !process.env.ADMIN_EMAIL || !process.env.ADMIN_EMAIL.trim()) {
+    return false;
+  }
+  return String(email).trim().toLowerCase() === process.env.ADMIN_EMAIL.trim().toLowerCase();
+};
+
 module.exports = {
   COOKIE_NAME,
   USER_COOKIE_NAME,
   SESSION_TTL_MS,
   USER_SESSION_TTL_MS,
   isAdminLoginConfigured,
+  isAdminEmailMatch,
   verifyAdminCredentials,
   createAdminSessionToken,
   getAdminSession,
