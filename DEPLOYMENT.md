@@ -20,7 +20,10 @@
 | `EMAIL_FROM` | Optional | `AlertCart <EMAIL_USER>` | Sender address for price-drop alert emails |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` | Optional | — | Custom SMTP relay configuration |
 | `CORS_ORIGIN` | Optional | — | Comma-separated allowed CORS origins |
-| `ADMIN_API_KEY` | Optional | — | Secret key required for `POST /api/products/check-all` |
+| `ADMIN_EMAIL` | Optional | — | Admin login email for Settings → Run Check All |
+| `ADMIN_PASSWORD` | Optional | — | Admin login password (stored in env vars, never in code) |
+| `SESSION_SECRET` | Optional | random | Secret used to sign `HttpOnly` admin session cookies |
+| `ADMIN_API_KEY` | Optional | — | Secret key for programmatic callers to `POST /api/products/check-all` |
 | `API_AUTH_TOKEN` | Optional | — | Optional token required for `POST`/`PUT`/`DELETE` `/api/products` routes |
 
 ## MongoDB Atlas Setup
