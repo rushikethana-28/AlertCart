@@ -1,7 +1,9 @@
 const crypto = require('node:crypto');
 
 const COOKIE_NAME = 'alertcart_admin';
+const USER_COOKIE_NAME = 'alertcart_user';
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const USER_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
 
 const getSessionSecret = () =>
@@ -86,7 +88,8 @@ const parseCookies = (cookieHeader) => {
 const getAdminSession = (req) => {
   const cookies = parseCookies(req.headers?.cookie);
   const token = cookies[COOKIE_NAME];
-  return verifyToken(token);
+  const decoded = verifyToken(token);
+  return decoded && decoded.role === 'admin' ? decoded : null;
 };
 
 const createAdminSessionToken = (email) =>
@@ -96,12 +99,32 @@ const createAdminSessionToken = (email) =>
     exp: Date.now() + SESSION_TTL_MS,
   });
 
+const getUserSession = (req) => {
+  const cookies = parseCookies(req.headers?.cookie);
+  const token = cookies[USER_COOKIE_NAME];
+  const decoded = verifyToken(token);
+  return decoded && decoded.role === 'user' && decoded.userId ? decoded : null;
+};
+
+const createUserSessionToken = (user) =>
+  signToken({
+    userId: String(user._id),
+    email: String(user.email).trim().toLowerCase(),
+    name: String(user.name).trim(),
+    role: 'user',
+    exp: Date.now() + USER_SESSION_TTL_MS,
+  });
+
 module.exports = {
   COOKIE_NAME,
+  USER_COOKIE_NAME,
   SESSION_TTL_MS,
+  USER_SESSION_TTL_MS,
   isAdminLoginConfigured,
   verifyAdminCredentials,
   createAdminSessionToken,
   getAdminSession,
+  createUserSessionToken,
+  getUserSession,
   timingSafeEqualString,
 };
