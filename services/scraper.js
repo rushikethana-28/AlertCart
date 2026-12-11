@@ -331,20 +331,25 @@ const extractMetaProduct = ($) => {
 };
 
 /**
- * Fetch HTML through ScraperAPI when configured and direct request is blocked.
+ * Fetch HTML through ScraperAPI when configured and direct request is blocked or lacks price markup.
  */
-const fetchViaScraperApi = async (url, platformLabel, verifyDns = true) => {
+const fetchViaScraperApi = async (url, platformLabel, verifyDns = true, renderJs = false) => {
   if (verifyDns) {
     await assertPublicSafeUrl(url);
   }
 
+  const params = {
+    api_key: process.env.SCRAPER_API_KEY.trim(),
+    url,
+    country_code: 'in',
+  };
+  if (renderJs) {
+    params.render = 'true';
+  }
+
   const response = await axios.get('https://api.scraperapi.com/', {
-    params: {
-      api_key: process.env.SCRAPER_API_KEY.trim(),
-      url,
-      country_code: 'in',
-    },
-    timeout: 30000,
+    params,
+    timeout: 45000,
     validateStatus: (status) => status < 600,
   });
 
@@ -361,11 +366,10 @@ const fetchViaScraperApi = async (url, platformLabel, verifyDns = true) => {
 };
 
 /**
- * Fetch HTML safely with SSRF-checked redirects, HTTP status inspection, and optional ScraperAPI fallback.
+ * Fetch HTML safely with SSRF-checked redirects and HTTP status inspection.
  */
 const fetchProductPage = async (url, platformLabel, verifyDns = true) => {
   let currentUrl = url;
-  let directError = null;
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
     if (verifyDns) {
@@ -386,28 +390,38 @@ const fetchProductPage = async (url, platformLabel, verifyDns = true) => {
 
     const blockReason = detectBotBlock(response.status, response.data);
     if (blockReason) {
-      directError = new Error(`${platformLabel}: ${blockReason}`);
-      break;
+      throw new Error(`${platformLabel}: ${blockReason}`);
     }
 
     if (response.status >= 400) {
-      directError = new Error(`${platformLabel} returned HTTP ${response.status}`);
-      break;
+      throw new Error(`${platformLabel} returned HTTP ${response.status}`);
     }
 
     return response.data;
   }
 
-  if (!directError) {
-    directError = new Error(`${platformLabel}: Too many redirects`);
-  }
+  throw new Error(`${platformLabel}: Too many redirects`);
+};
 
-  if (isScraperApiConfigured()) {
-    console.warn(`⚠️  Direct fetch blocked (${directError.message}); retrying via ScraperAPI...`);
-    return fetchViaScraperApi(url, platformLabel, verifyDns);
-  }
+/**
+ * Run a platform HTML extractor on direct fetch first, falling back to ScraperAPI if blocked or missing price markup.
+ */
+const scrapeWithFallback = async (url, platformLabel, extractFromHtml, options = {}) => {
+  const verifyDns = options.verifyDns !== false;
 
-  throw directError;
+  try {
+    const html = await fetchProductPage(url, platformLabel, verifyDns);
+    return extractFromHtml(html);
+  } catch (directErr) {
+    if (!isScraperApiConfigured()) {
+      throw directErr;
+    }
+
+    console.warn(`⚠️  Direct scrape failed (${directErr.message}); retrying via ScraperAPI...`);
+    const renderJs = platformLabel !== 'Amazon' && platformLabel !== 'Flipkart';
+    const fallbackHtml = await fetchViaScraperApi(url, platformLabel, verifyDns, renderJs);
+    return extractFromHtml(fallbackHtml);
+  }
 };
 
 /**
@@ -437,41 +451,47 @@ const extractPriceFromSelectors = ($, selectors) => {
  */
 const scrapeAmazon = async (url, options = {}) => {
   try {
-    const html = await fetchProductPage(url, 'Amazon', options.verifyDns !== false);
-    const $ = cheerio.load(html);
+    return await scrapeWithFallback(
+      url,
+      'Amazon',
+      (html) => {
+        const $ = cheerio.load(html);
 
-    const name =
-      firstText($, ['#productTitle', 'h1.a-size-large', '#title', 'h1']) ||
-      'Amazon Product';
+        const name =
+          firstText($, ['#productTitle', 'h1.a-size-large', '#title', 'h1']) ||
+          'Amazon Product';
 
-    const price = extractPriceFromSelectors($, [
-      '#corePriceDisplay_desktop_feature_db .a-price .a-offscreen',
-      '#corePriceDisplay_desktop_feature_db .priceToPay',
-      '#corePrice_feature_div .a-price .a-offscreen',
-      '.priceToPay .a-offscreen',
-      '.priceToPay',
-      '.a-price .a-offscreen',
-      '#priceblock_ourprice',
-      '#priceblock_dealprice',
-      '#price_inside_buybox',
-      '.a-price-whole',
-    ]);
+        const price = extractPriceFromSelectors($, [
+          '#corePriceDisplay_desktop_feature_db .a-price .a-offscreen',
+          '#corePriceDisplay_desktop_feature_db .priceToPay',
+          '#corePrice_feature_div .a-price .a-offscreen',
+          '.priceToPay .a-offscreen',
+          '.priceToPay',
+          '.a-price .a-offscreen',
+          '#priceblock_ourprice',
+          '#priceblock_dealprice',
+          '#price_inside_buybox',
+          '.a-price-whole',
+        ]);
 
-    if (price !== null) {
-      return { name, price };
-    }
+        if (price !== null) {
+          return { name, price };
+        }
 
-    const jsonLd = extractJsonLdProduct($);
-    if (jsonLd) {
-      return { name: name !== 'Amazon Product' ? name : jsonLd.name || name, price: jsonLd.price };
-    }
+        const jsonLd = extractJsonLdProduct($);
+        if (jsonLd) {
+          return { name: name !== 'Amazon Product' ? name : jsonLd.name || name, price: jsonLd.price };
+        }
 
-    const meta = extractMetaProduct($);
-    if (meta.price !== null) {
-      return { name: name !== 'Amazon Product' ? name : meta.name || name, price: meta.price };
-    }
+        const meta = extractMetaProduct($);
+        if (meta.price !== null) {
+          return { name: name !== 'Amazon Product' ? name : meta.name || name, price: meta.price };
+        }
 
-    throw new Error('Could not extract Amazon price. Page structure may have changed or item is unavailable.');
+        throw new Error('Could not extract Amazon price. Page structure may have changed or item is unavailable.');
+      },
+      options
+    );
   } catch (err) {
     console.error(`[Scraper] Amazon error for ${url}:`, err.message);
     throw new Error(`Amazon scrape failed: ${err.message}`);
@@ -483,37 +503,43 @@ const scrapeAmazon = async (url, options = {}) => {
  */
 const scrapeFlipkart = async (url, options = {}) => {
   try {
-    const html = await fetchProductPage(url, 'Flipkart', options.verifyDns !== false);
-    const $ = cheerio.load(html);
+    return await scrapeWithFallback(
+      url,
+      'Flipkart',
+      (html) => {
+        const $ = cheerio.load(html);
 
-    const name =
-      firstText($, ['span.VU-ZEz', 'span.B_NuCI', 'h1._9E25nV', 'h1.yhB1nd', 'h1']) ||
-      'Flipkart Product';
+        const name =
+          firstText($, ['span.VU-ZEz', 'span.B_NuCI', 'h1._9E25nV', 'h1.yhB1nd', 'h1']) ||
+          'Flipkart Product';
 
-    const price = extractPriceFromSelectors($, [
-      'div.Nx9bqj.CxhGGd',
-      'div.Nx9bqj._4b5DiR',
-      'div.Nx9bqj',
-      'div._30jeq3._16Jk6d',
-      'div._30jeq3',
-      '._1vC4OE._3qQ9m1',
-    ]);
+        const price = extractPriceFromSelectors($, [
+          'div.Nx9bqj.CxhGGd',
+          'div.Nx9bqj._4b5DiR',
+          'div.Nx9bqj',
+          'div._30jeq3._16Jk6d',
+          'div._30jeq3',
+          '._1vC4OE._3qQ9m1',
+        ]);
 
-    if (price !== null) {
-      return { name, price };
-    }
+        if (price !== null) {
+          return { name, price };
+        }
 
-    const jsonLd = extractJsonLdProduct($);
-    if (jsonLd) {
-      return { name: name !== 'Flipkart Product' ? name : jsonLd.name || name, price: jsonLd.price };
-    }
+        const jsonLd = extractJsonLdProduct($);
+        if (jsonLd) {
+          return { name: name !== 'Flipkart Product' ? name : jsonLd.name || name, price: jsonLd.price };
+        }
 
-    const meta = extractMetaProduct($);
-    if (meta.price !== null) {
-      return { name: name !== 'Flipkart Product' ? name : meta.name || name, price: meta.price };
-    }
+        const meta = extractMetaProduct($);
+        if (meta.price !== null) {
+          return { name: name !== 'Flipkart Product' ? name : meta.name || name, price: meta.price };
+        }
 
-    throw new Error('Could not extract Flipkart price. Page structure may have changed or item is unavailable.');
+        throw new Error('Could not extract Flipkart price. Page structure may have changed or item is unavailable.');
+      },
+      options
+    );
   } catch (err) {
     console.error(`[Scraper] Flipkart error for ${url}:`, err.message);
     throw new Error(`Flipkart scrape failed: ${err.message}`);
@@ -527,69 +553,75 @@ const scrapeGeneric = async (url, platform, options = {}) => {
   const platformLabel = formatPlatformLabel(platform);
 
   try {
-    const html = await fetchProductPage(url, platformLabel, options.verifyDns !== false);
-    const $ = cheerio.load(html);
+    return await scrapeWithFallback(
+      url,
+      platformLabel,
+      (html) => {
+        const $ = cheerio.load(html);
 
-    const meta = extractMetaProduct($);
-    const jsonLd = extractJsonLdProduct($);
-    const nextData = extractNextDataProduct($);
-    const embeddedPdp = extractEmbeddedPdpData(html);
+        const meta = extractMetaProduct($);
+        const jsonLd = extractJsonLdProduct($);
+        const nextData = extractNextDataProduct($);
+        const embeddedPdp = extractEmbeddedPdpData(html);
 
-    const domName = firstText($, [
-      'h1.product_title',
-      'h1.product-title',
-      'h1[itemprop="name"]',
-      'h1',
-    ]);
-    const pageTitle = $('title').first().text().trim().split('|')[0].trim();
+        const domName = firstText($, [
+          'h1.product_title',
+          'h1.product-title',
+          'h1[itemprop="name"]',
+          'h1',
+        ]);
+        const pageTitle = $('title').first().text().trim().split('|')[0].trim();
 
-    const name =
-      domName ||
-      jsonLd?.name ||
-      embeddedPdp?.name ||
-      nextData?.name ||
-      meta.name ||
-      pageTitle ||
-      `${platformLabel} Product`;
+        const name =
+          domName ||
+          jsonLd?.name ||
+          embeddedPdp?.name ||
+          nextData?.name ||
+          meta.name ||
+          pageTitle ||
+          `${platformLabel} Product`;
 
-    if (jsonLd && jsonLd.price !== null) {
-      return { name, price: jsonLd.price };
-    }
+        if (jsonLd && jsonLd.price !== null) {
+          return { name, price: jsonLd.price };
+        }
 
-    if (embeddedPdp && embeddedPdp.price !== null) {
-      return { name, price: embeddedPdp.price };
-    }
+        if (embeddedPdp && embeddedPdp.price !== null) {
+          return { name, price: embeddedPdp.price };
+        }
 
-    if (meta.price !== null) {
-      return { name, price: meta.price };
-    }
+        if (meta.price !== null) {
+          return { name, price: meta.price };
+        }
 
-    if (nextData && nextData.price !== null) {
-      return { name, price: nextData.price };
-    }
+        if (nextData && nextData.price !== null) {
+          return { name, price: nextData.price };
+        }
 
-    const price = extractPriceFromSelectors($, [
-      '[itemprop="price"]',
-      '.price .woocommerce-Price-amount',
-      '.woocommerce-Price-amount',
-      '.pdp-price strong',
-      '.pdp-price',
-      '.product-price',
-      '.selling-price',
-      '.offer-price',
-      '.final-price',
-      '.current-price',
-      '.sale-price',
-      '.price-value',
-      '[data-testid*="price"]',
-      '.price',
-    ]);
+        const price = extractPriceFromSelectors($, [
+          '[itemprop="price"]',
+          '.price .woocommerce-Price-amount',
+          '.woocommerce-Price-amount',
+          '.pdp-price strong',
+          '.pdp-price',
+          '.product-price',
+          '.selling-price',
+          '.offer-price',
+          '.final-price',
+          '.current-price',
+          '.sale-price',
+          '.price-value',
+          '[data-testid*="price"]',
+          '.price',
+        ]);
 
-    if (price !== null) {
-      return { name, price };
-    }
+        if (price !== null) {
+          return { name, price };
+        }
 
-    throw new Error(`Could not extract price from ${platformLabel}. This site may render prices dynamically via JavaScript or use unsupported markup.`);
+        throw new Error(`Could not extract price from ${platformLabel}. This site may render prices dynamically via JavaScript or use unsupported markup.`);
+      },
+      options
+    );
   } catch (err) {
     console.error(`[Scraper] ${platformLabel} error for ${url}:`, err.message);
     throw new Error(`${platformLabel} scrape failed: ${err.message}`);
