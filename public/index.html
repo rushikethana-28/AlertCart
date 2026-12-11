@@ -68,7 +68,7 @@
           <button class="menu-toggle" aria-label="Toggle navigation" onclick="toggleSidebar(true)">☰</button>
           <div>
             <h1 id="pageTitle" class="page-title">Product Price Dashboard</h1>
-            <p class="page-subtitle">Track prices across Amazon & Flipkart. Get notified on drops.</p>
+            <p class="page-subtitle">Track prices across Amazon, Flipkart & any online store. Get notified on drops.</p>
           </div>
         </div>
         <div class="topbar-actions">
@@ -101,6 +101,7 @@
           <div class="platform-strip">
             <span>🛍️ Amazon: <strong id="stat-amazon">0</strong></span>
             <span>🛒 Flipkart: <strong id="stat-flipkart">0</strong></span>
+            <span>🌐 Other Stores: <strong id="stat-other">0</strong></span>
             <span>📧 Alerts Sent: <strong id="stat-alerted">0</strong></span>
           </div>
 
@@ -144,8 +145,8 @@
             <form id="addProductForm">
               <div class="form-group">
                 <label for="productURL">Product URL <span class="req">*</span></label>
-                <input type="url" id="productURL" placeholder="https://www.amazon.in/dp/... or https://www.flipkart.com/..." required />
-                <small class="form-hint">Supports public Amazon and Flipkart product links.</small>
+                <input type="url" id="productURL" placeholder="https://www.amazon.in/dp/..., https://www.flipkart.com/..., or any store URL" required />
+                <small class="form-hint">Supports Amazon, Flipkart, Myntra, Meesho, Nykaa, Croma, eBay, and any public store URL.</small>
               </div>
               <div class="form-row">
                 <div class="form-group">
@@ -174,6 +175,7 @@
                 <button class="btn btn-sm btn-filter active" data-filter="all" onclick="setPlatformFilter('all', this)">All</button>
                 <button class="btn btn-sm btn-filter" data-filter="amazon" onclick="setPlatformFilter('amazon', this)">Amazon</button>
                 <button class="btn btn-sm btn-filter" data-filter="flipkart" onclick="setPlatformFilter('flipkart', this)">Flipkart</button>
+                <button class="btn btn-sm btn-filter" data-filter="other" onclick="setPlatformFilter('other', this)">Other</button>
               </div>
             </div>
             <div id="productList">
