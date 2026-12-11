@@ -18,6 +18,8 @@ const toast              = document.getElementById('toast');
 let allProducts = [];
 let productsById = {};
 let activePlatformFilter = 'all';
+let currentUser = null;
+let refreshInterval = null;
 
 const VIEW_TITLES = {
   dashboard: 'Product Price Dashboard',
@@ -121,6 +123,143 @@ const switchView = (viewName) => {
     loadSystemHealth();
     loadAdminAuthStatus();
   }
+  if (viewName === 'add' && currentUser) {
+    const emailInput = document.getElementById('userEmail');
+    if (emailInput && !emailInput.value.trim()) {
+      emailInput.value = currentUser.email;
+    }
+  }
+};
+
+// ── User Auth Flow ────────────────────────────────────────
+const showAuthAlert = (msg, type = 'error') => {
+  const el = document.getElementById('authAlert');
+  el.className = `alert alert-${type}`;
+  el.textContent = msg;
+  el.classList.remove('hidden');
+};
+
+const switchAuthTab = (tab) => {
+  const isLogin = tab === 'login';
+  document.getElementById('userLoginForm').classList.toggle('hidden', !isLogin);
+  document.getElementById('userRegisterForm').classList.toggle('hidden', isLogin);
+  document.getElementById('authAlert').classList.add('hidden');
+  document.querySelectorAll('.auth-tab').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.authTab === tab);
+  });
+};
+
+const enterDashboard = (user) => {
+  currentUser = user;
+  document.getElementById('sidebarUserName').textContent = user.name || 'User';
+  document.getElementById('sidebarUserEmail').textContent = user.email || '';
+  document.getElementById('authScreen').classList.add('hidden');
+  document.getElementById('appShell').classList.remove('hidden');
+
+  const emailInput = document.getElementById('userEmail');
+  if (emailInput && !emailInput.value.trim()) {
+    emailInput.value = user.email || '';
+  }
+
+  refreshAllData();
+  if (!refreshInterval) {
+    refreshInterval = setInterval(loadProducts, 60000);
+  }
+};
+
+const showAuthScreen = () => {
+  currentUser = null;
+  allProducts = [];
+  productsById = {};
+  if (refreshInterval) {
+    clearInterval(refreshInterval);
+    refreshInterval = null;
+  }
+  document.getElementById('appShell').classList.add('hidden');
+  document.getElementById('authScreen').classList.remove('hidden');
+};
+
+const checkUserSession = async () => {
+  try {
+    const res = await fetch('/api/auth/me');
+    const data = await res.json();
+    if (data.authenticated && data.user) {
+      enterDashboard(data.user);
+    } else {
+      showAuthScreen();
+    }
+  } catch {
+    showAuthScreen();
+  }
+};
+
+document.getElementById('userLoginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('userLoginBtn');
+  const email = document.getElementById('loginEmail').value.trim();
+  const password = document.getElementById('loginPassword').value;
+
+  btn.disabled = true;
+  document.getElementById('authAlert').classList.add('hidden');
+  try {
+    const res = await fetch('/api/auth/user-login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      document.getElementById('loginPassword').value = '';
+      enterDashboard(data.user);
+      showToast(`Welcome back, ${data.user.name}!`);
+    } else {
+      showAuthAlert(data.message || 'Sign in failed.');
+    }
+  } catch {
+    showAuthAlert('Network error. Please try again.');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById('userRegisterForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('userRegisterBtn');
+  const name = document.getElementById('registerName').value.trim();
+  const email = document.getElementById('registerEmail').value.trim();
+  const password = document.getElementById('registerPassword').value;
+
+  btn.disabled = true;
+  document.getElementById('authAlert').classList.add('hidden');
+  try {
+    const res = await fetch('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, email, password }),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      document.getElementById('registerPassword').value = '';
+      enterDashboard(data.user);
+      showToast(`Account created! Welcome, ${data.user.name}.`);
+    } else {
+      showAuthAlert(data.message || 'Registration failed.');
+    }
+  } catch {
+    showAuthAlert('Network error. Please try again.');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+const userLogout = async () => {
+  try {
+    await fetch('/api/auth/user-logout', { method: 'POST' });
+  } catch {
+    // Ignore network error on logout
+  }
+  showAuthScreen();
+  showToast('Signed out.');
 };
 
 const setPlatformFilter = (platform, btn) => {
@@ -134,6 +273,10 @@ const setPlatformFilter = (platform, btn) => {
 const loadProducts = async () => {
   try {
     const res = await fetch(API);
+    if (res.status === 401) {
+      showAuthScreen();
+      return;
+    }
     const data = await res.json();
     allProducts = data.data || [];
     productsById = Object.fromEntries(allProducts.map(p => [p._id, p]));
@@ -480,6 +623,9 @@ form.addEventListener('submit', async (e) => {
       showAlert(`✅ "${data.data.name}" added! Current price: ${priceText}`, 'success');
       showToast('Product added to tracking!');
       form.reset();
+      if (currentUser && currentUser.email) {
+        document.getElementById('userEmail').value = currentUser.email;
+      }
       await loadProducts();
     } else {
       showAlert(`❌ ${data.message}`, 'error');
@@ -610,5 +756,4 @@ document.getElementById('historyModal').addEventListener('click', (e) => {
 });
 
 // ── Init ──────────────────────────────────────────────────
-refreshAllData();
-setInterval(loadProducts, 60000);
+checkUserSession();
