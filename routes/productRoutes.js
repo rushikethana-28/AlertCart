@@ -1,7 +1,11 @@
-const crypto = require('node:crypto');
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const router = express.Router();
+const {
+  getAdminSession,
+  isAdminLoginConfigured,
+  timingSafeEqualString,
+} = require('../services/authService');
 const {
   addProduct,
   getProducts,
@@ -24,22 +28,20 @@ const scrapeLimiter = rateLimit({
   },
 });
 
-const constantTimeEqual = (a, b) => {
-  const bufA = Buffer.from(String(a));
-  const bufB = Buffer.from(String(b));
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
-};
-
 /**
- * Require ADMIN_API_KEY on privileged maintenance endpoints (fails closed if not set).
+ * Require either an authenticated admin session cookie OR ADMIN_API_KEY on privileged maintenance endpoints.
  */
 const requireAdminKey = (req, res, next) => {
+  const session = getAdminSession(req);
+  if (session) {
+    return next();
+  }
+
   const configuredKey = process.env.ADMIN_API_KEY;
-  if (!configuredKey) {
+  if (!configuredKey && !isAdminLoginConfigured()) {
     return res.status(403).json({
       success: false,
-      message: 'This administrative endpoint is disabled (ADMIN_API_KEY not configured).',
+      message: 'This administrative endpoint is disabled (configure ADMIN_EMAIL/ADMIN_PASSWORD or ADMIN_API_KEY).',
     });
   }
 
@@ -47,14 +49,14 @@ const requireAdminKey = (req, res, next) => {
   const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
   const headerKey = req.get('x-admin-key') || bearer;
 
-  if (!headerKey || !constantTimeEqual(headerKey, configuredKey)) {
-    return res.status(401).json({
-      success: false,
-      message: 'Unauthorized: valid admin API key required.',
-    });
+  if (configuredKey && headerKey && timingSafeEqualString(headerKey, configuredKey)) {
+    return next();
   }
 
-  return next();
+  return res.status(401).json({
+    success: false,
+    message: 'Unauthorized: please sign in as admin.',
+  });
 };
 
 /**
@@ -68,7 +70,7 @@ const optionalMutationAuth = (req, res, next) => {
   const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
   const provided = req.get('x-api-key') || bearer;
 
-  if (!provided || !constantTimeEqual(provided, token)) {
+  if (!provided || !timingSafeEqualString(provided, token)) {
     return res.status(401).json({
       success: false,
       message: 'Unauthorized: valid API token required.',
