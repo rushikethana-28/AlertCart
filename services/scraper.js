@@ -116,7 +116,11 @@ const detectBotBlock = (status, html) => {
     'are you a human',
     'recaptcha',
     'cf-browser-verification',
+    '_cf_chl_opt',
+    'challenge-platform',
+    'enable javascript and cookies to continue',
     'px-captcha',
+    'incapsula',
     '<title>access denied</title>',
   ];
 
@@ -229,6 +233,66 @@ const extractNextDataProduct = ($) => {
   }
 
   return null;
+};
+
+/**
+ * Try extracting product name and price from Myntra/embedded window.__myx or pdpData state.
+ */
+const extractEmbeddedPdpData = (html) => {
+  if (typeof html !== 'string' || !html.includes('pdpData')) return null;
+
+  try {
+    const marker = 'window.__myx = ';
+    const startIdx = html.indexOf(marker);
+    if (startIdx !== -1) {
+      const jsonStart = startIdx + marker.length;
+      const scriptEnd = html.indexOf('</script>', jsonStart);
+      if (scriptEnd !== -1) {
+        const rawJson = html.slice(jsonStart, scriptEnd).trim().replace(/;$/, '');
+        const parsed = JSON.parse(rawJson);
+        const pdp = parsed?.pdpData;
+        if (pdp) {
+          const name = pdp.name || pdp.productName;
+          const rawPrice = pdp.price?.discounted ?? pdp.price?.mrp ?? pdp.discountedPrice;
+          const price = parsePriceText(rawPrice);
+          if (price !== null && typeof name === 'string' && name.trim()) {
+            return { name: name.trim(), price };
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore parse errors in embedded window.__myx
+  }
+
+  return null;
+};
+
+/**
+ * Derive a readable fallback product name from a product URL slug when scraping is blocked.
+ */
+const extractFallbackNameFromUrl = (rawUrl, platformLabel) => {
+  try {
+    const parsed = new URL(rawUrl);
+    const segments = parsed.pathname
+      .split('/')
+      .map((s) => s.trim())
+      .filter((s) => s && !['dp', 'gp', 'product', 'p', 'buy', 'itm'].includes(s.toLowerCase()));
+
+    const candidate = segments.find((s) => s.includes('-') && !/^[a-z0-9]{8,}$/i.test(s)) || segments[0];
+    if (candidate) {
+      const cleaned = decodeURIComponent(candidate)
+        .replace(/[-_]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (cleaned.length >= 3) {
+        return cleaned.replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 90);
+      }
+    }
+  } catch {
+    // Ignore URL parse errors
+  }
+  return `${platformLabel} Product`;
 };
 
 /**
@@ -421,6 +485,7 @@ const scrapeGeneric = async (url, platform, options = {}) => {
     const meta = extractMetaProduct($);
     const jsonLd = extractJsonLdProduct($);
     const nextData = extractNextDataProduct($);
+    const embeddedPdp = extractEmbeddedPdpData(html);
 
     const domName = firstText($, [
       'h1.product_title',
@@ -433,6 +498,7 @@ const scrapeGeneric = async (url, platform, options = {}) => {
     const name =
       domName ||
       jsonLd?.name ||
+      embeddedPdp?.name ||
       nextData?.name ||
       meta.name ||
       pageTitle ||
@@ -440,6 +506,10 @@ const scrapeGeneric = async (url, platform, options = {}) => {
 
     if (jsonLd && jsonLd.price !== null) {
       return { name, price: jsonLd.price };
+    }
+
+    if (embeddedPdp && embeddedPdp.price !== null) {
+      return { name, price: embeddedPdp.price };
     }
 
     if (meta.price !== null) {
@@ -504,4 +574,5 @@ module.exports = {
   detectBotBlock,
   isPrivateIp,
   assertPublicSafeUrl,
+  extractFallbackNameFromUrl,
 };
