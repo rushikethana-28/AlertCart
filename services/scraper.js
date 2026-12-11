@@ -19,6 +19,11 @@ const HEADERS = {
   'Upgrade-Insecure-Requests': '1',
 };
 
+const formatPlatformLabel = (platform) => {
+  if (!platform || platform === 'unknown') return 'Store';
+  return platform.charAt(0).toUpperCase() + platform.slice(1);
+};
+
 /**
  * Check whether an IPv4 or IPv6 address belongs to a private, loopback, or reserved range.
  */
@@ -53,12 +58,12 @@ const isPrivateIp = (ip) => {
 };
 
 /**
- * Validate URL platform allowlist and resolve DNS to ensure no SSRF into private IPs.
+ * Validate URL safety and resolve DNS to ensure no SSRF into private/loopback/metadata IPs.
  */
 const assertPublicSafeUrl = async (rawUrl) => {
   const platform = detectPlatform(rawUrl);
   if (platform === 'unknown') {
-    throw new Error('Blocked URL: only valid public Amazon and Flipkart HTTP(S) URLs are allowed.');
+    throw new Error('Blocked URL: only valid public HTTP(S) URLs are allowed.');
   }
 
   const parsed = new URL(rawUrl);
@@ -75,13 +80,14 @@ const assertPublicSafeUrl = async (rawUrl) => {
 };
 
 /**
- * Parse a numeric price from raw scraped text (e.g. "₹1,499.00", "Rs. 2,999").
+ * Parse a numeric price from raw scraped text (e.g. "₹1,499.00", "Rs. 2,999", "$199.99").
  */
 const parsePriceText = (rawText) => {
-  if (!rawText) return null;
+  if (rawText === null || rawText === undefined) return null;
   const cleaned = String(rawText)
-    .replace(/[₹$€£,]/g, '')
-    .replace(/\b(?:rs\.?|inr)\b/gi, '')
+    .replace(/\u00a0/g, ' ')
+    .replace(/[₹$€£¥,]/g, '')
+    .replace(/\b(?:rs\.?|inr|usd|eur|gbp|aed|cad|aud|sgd)\b/gi, '')
     .trim();
 
   const match = cleaned.match(/(\d+(?:\.\d{1,2})?)/);
@@ -111,6 +117,7 @@ const detectBotBlock = (status, html) => {
     'recaptcha',
     'cf-browser-verification',
     'px-captcha',
+    '<title>access denied</title>',
   ];
 
   for (const sig of blockSignatures) {
@@ -121,8 +128,23 @@ const detectBotBlock = (status, html) => {
   return null;
 };
 
+const flattenJsonLdNodes = (node, out = []) => {
+  if (!node) return out;
+  if (Array.isArray(node)) {
+    node.forEach((item) => flattenJsonLdNodes(item, out));
+    return out;
+  }
+  if (typeof node === 'object') {
+    out.push(node);
+    if (Array.isArray(node['@graph'])) {
+      flattenJsonLdNodes(node['@graph'], out);
+    }
+  }
+  return out;
+};
+
 /**
- * Try extracting product name and price from embedded JSON-LD structured data.
+ * Try extracting product name and price from embedded JSON-LD structured data (supports @graph & AggregateOffer).
  */
 const extractJsonLdProduct = ($) => {
   const scripts = $('script[type="application/ld+json"]');
@@ -131,14 +153,20 @@ const extractJsonLdProduct = ($) => {
       const raw = $(scripts[i]).html();
       if (!raw) continue;
       const parsed = JSON.parse(raw);
-      const items = Array.isArray(parsed) ? parsed : [parsed];
+      const items = flattenJsonLdNodes(parsed);
 
       for (const item of items) {
         if (!item || typeof item !== 'object') continue;
         const type = Array.isArray(item['@type']) ? item['@type'].join(',') : item['@type'];
         if (type && String(type).toLowerCase().includes('product')) {
           const offers = Array.isArray(item.offers) ? item.offers[0] : item.offers;
-          const rawPrice = offers?.price ?? offers?.lowPrice;
+          const nestedOffer = offers && Array.isArray(offers.offers) ? offers.offers[0] : offers;
+          const rawPrice =
+            nestedOffer?.price ??
+            nestedOffer?.lowPrice ??
+            offers?.price ??
+            offers?.lowPrice ??
+            nestedOffer?.priceSpecification?.price;
           const price = parsePriceText(rawPrice);
           const name = typeof item.name === 'string' ? item.name.trim() : '';
           if (price !== null) {
@@ -151,6 +179,85 @@ const extractJsonLdProduct = ($) => {
     }
   }
   return null;
+};
+
+/**
+ * Try extracting product name and price from Next.js __NEXT_DATA__ payloads.
+ */
+const extractNextDataProduct = ($) => {
+  const raw = $('#__NEXT_DATA__').html();
+  if (!raw) return null;
+
+  try {
+    const parsed = JSON.parse(raw);
+    const queue = [parsed];
+    let visited = 0;
+
+    while (queue.length > 0 && visited < 500) {
+      const node = queue.shift();
+      visited += 1;
+      if (!node || typeof node !== 'object') continue;
+
+      if (!Array.isArray(node)) {
+        const rawPrice =
+          node.discountedPrice ??
+          node.sellingPrice ??
+          node.offerPrice ??
+          node.salePrice ??
+          node.finalPrice ??
+          node.specialPrice ??
+          node.price;
+        const price =
+          typeof rawPrice === 'number' || typeof rawPrice === 'string'
+            ? parsePriceText(rawPrice)
+            : null;
+        const candidateName = node.productName || node.title || node.name;
+        if (price !== null && price > 0 && typeof candidateName === 'string' && candidateName.trim().length > 2) {
+          return { name: candidateName.trim(), price };
+        }
+        for (const val of Object.values(node)) {
+          if (val && typeof val === 'object') queue.push(val);
+        }
+      } else {
+        for (const item of node) {
+          if (item && typeof item === 'object') queue.push(item);
+        }
+      }
+    }
+  } catch {
+    // Ignore malformed __NEXT_DATA__
+  }
+
+  return null;
+};
+
+/**
+ * Try extracting product metadata & price from OpenGraph, Schema.org itemprop, or Twitter meta tags.
+ */
+const extractMetaProduct = ($) => {
+  const metaName =
+    $('meta[property="og:title"]').attr('content')?.trim() ||
+    $('meta[name="twitter:title"]').attr('content')?.trim() ||
+    '';
+
+  const priceMetaAttrs = [
+    ['meta[property="product:price:amount"]', 'content'],
+    ['meta[property="og:price:amount"]', 'content'],
+    ['meta[itemprop="price"]', 'content'],
+    ['meta[name="twitter:data1"]', 'content'],
+    ['[itemprop="price"]', 'content'],
+    ['[data-price]', 'data-price'],
+  ];
+
+  for (const [selector, attr] of priceMetaAttrs) {
+    const raw = $(selector).first().attr(attr);
+    const price = parsePriceText(raw);
+    if (price !== null) {
+      return { name: metaName, price };
+    }
+  }
+
+  return { name: metaName, price: null };
 };
 
 /**
@@ -202,6 +309,17 @@ const firstText = ($, selectors) => {
   return '';
 };
 
+const extractPriceFromSelectors = ($, selectors) => {
+  for (const selector of selectors) {
+    const candidate = $(selector).first().text().trim();
+    const parsed = parsePriceText(candidate);
+    if (parsed !== null) {
+      return parsed;
+    }
+  }
+  return null;
+};
+
 /**
  * Scrape Amazon product name and price.
  */
@@ -214,7 +332,7 @@ const scrapeAmazon = async (url, options = {}) => {
       firstText($, ['#productTitle', 'h1.a-size-large', '#title', 'h1']) ||
       'Amazon Product';
 
-    const priceSelectors = [
+    const price = extractPriceFromSelectors($, [
       '#corePriceDisplay_desktop_feature_db .a-price .a-offscreen',
       '#corePriceDisplay_desktop_feature_db .priceToPay',
       '#corePrice_feature_div .a-price .a-offscreen',
@@ -225,27 +343,23 @@ const scrapeAmazon = async (url, options = {}) => {
       '#priceblock_dealprice',
       '#price_inside_buybox',
       '.a-price-whole',
-    ];
+    ]);
 
-    let price = null;
-    for (const selector of priceSelectors) {
-      const candidate = $(selector).first().text().trim();
-      const parsed = parsePriceText(candidate);
-      if (parsed !== null) {
-        price = parsed;
-        break;
-      }
+    if (price !== null) {
+      return { name, price };
     }
 
-    if (price === null) {
-      const jsonLd = extractJsonLdProduct($);
-      if (jsonLd) {
-        return { name: name !== 'Amazon Product' ? name : jsonLd.name || name, price: jsonLd.price };
-      }
-      throw new Error('Could not extract Amazon price. Page structure may have changed or item is unavailable.');
+    const jsonLd = extractJsonLdProduct($);
+    if (jsonLd) {
+      return { name: name !== 'Amazon Product' ? name : jsonLd.name || name, price: jsonLd.price };
     }
 
-    return { name, price };
+    const meta = extractMetaProduct($);
+    if (meta.price !== null) {
+      return { name: name !== 'Amazon Product' ? name : meta.name || name, price: meta.price };
+    }
+
+    throw new Error('Could not extract Amazon price. Page structure may have changed or item is unavailable.');
   } catch (err) {
     console.error(`[Scraper] Amazon error for ${url}:`, err.message);
     throw new Error(`Amazon scrape failed: ${err.message}`);
@@ -264,34 +378,30 @@ const scrapeFlipkart = async (url, options = {}) => {
       firstText($, ['span.VU-ZEz', 'span.B_NuCI', 'h1._9E25nV', 'h1.yhB1nd', 'h1']) ||
       'Flipkart Product';
 
-    const priceSelectors = [
+    const price = extractPriceFromSelectors($, [
       'div.Nx9bqj.CxhGGd',
       'div.Nx9bqj._4b5DiR',
       'div.Nx9bqj',
       'div._30jeq3._16Jk6d',
       'div._30jeq3',
       '._1vC4OE._3qQ9m1',
-    ];
+    ]);
 
-    let price = null;
-    for (const selector of priceSelectors) {
-      const candidate = $(selector).first().text().trim();
-      const parsed = parsePriceText(candidate);
-      if (parsed !== null) {
-        price = parsed;
-        break;
-      }
+    if (price !== null) {
+      return { name, price };
     }
 
-    if (price === null) {
-      const jsonLd = extractJsonLdProduct($);
-      if (jsonLd) {
-        return { name: name !== 'Flipkart Product' ? name : jsonLd.name || name, price: jsonLd.price };
-      }
-      throw new Error('Could not extract Flipkart price. Page structure may have changed or item is unavailable.');
+    const jsonLd = extractJsonLdProduct($);
+    if (jsonLd) {
+      return { name: name !== 'Flipkart Product' ? name : jsonLd.name || name, price: jsonLd.price };
     }
 
-    return { name, price };
+    const meta = extractMetaProduct($);
+    if (meta.price !== null) {
+      return { name: name !== 'Flipkart Product' ? name : meta.name || name, price: meta.price };
+    }
+
+    throw new Error('Could not extract Flipkart price. Page structure may have changed or item is unavailable.');
   } catch (err) {
     console.error(`[Scraper] Flipkart error for ${url}:`, err.message);
     throw new Error(`Flipkart scrape failed: ${err.message}`);
@@ -299,23 +409,97 @@ const scrapeFlipkart = async (url, options = {}) => {
 };
 
 /**
- * Main scraper dispatcher.
+ * Scrape any other public e-commerce product page via JSON-LD, OpenGraph/Schema meta tags, and common price selectors.
+ */
+const scrapeGeneric = async (url, platform, options = {}) => {
+  const platformLabel = formatPlatformLabel(platform);
+
+  try {
+    const html = await fetchProductPage(url, platformLabel, options.verifyDns !== false);
+    const $ = cheerio.load(html);
+
+    const meta = extractMetaProduct($);
+    const jsonLd = extractJsonLdProduct($);
+    const nextData = extractNextDataProduct($);
+
+    const domName = firstText($, [
+      'h1.product_title',
+      'h1.product-title',
+      'h1[itemprop="name"]',
+      'h1',
+    ]);
+    const pageTitle = $('title').first().text().trim().split('|')[0].trim();
+
+    const name =
+      domName ||
+      jsonLd?.name ||
+      nextData?.name ||
+      meta.name ||
+      pageTitle ||
+      `${platformLabel} Product`;
+
+    if (jsonLd && jsonLd.price !== null) {
+      return { name, price: jsonLd.price };
+    }
+
+    if (meta.price !== null) {
+      return { name, price: meta.price };
+    }
+
+    if (nextData && nextData.price !== null) {
+      return { name, price: nextData.price };
+    }
+
+    const price = extractPriceFromSelectors($, [
+      '[itemprop="price"]',
+      '.price .woocommerce-Price-amount',
+      '.woocommerce-Price-amount',
+      '.pdp-price strong',
+      '.pdp-price',
+      '.product-price',
+      '.selling-price',
+      '.offer-price',
+      '.final-price',
+      '.current-price',
+      '.sale-price',
+      '.price-value',
+      '[data-testid*="price"]',
+      '.price',
+    ]);
+
+    if (price !== null) {
+      return { name, price };
+    }
+
+    throw new Error(`Could not extract price from ${platformLabel}. This site may render prices dynamically via JavaScript or use unsupported markup.`);
+  } catch (err) {
+    console.error(`[Scraper] ${platformLabel} error for ${url}:`, err.message);
+    throw new Error(`${platformLabel} scrape failed: ${err.message}`);
+  }
+};
+
+/**
+ * Main scraper dispatcher supporting Amazon, Flipkart, and any public e-commerce platform.
  */
 const scrapePrice = async (url, options = {}) => {
   const platform = detectPlatform(url);
+  if (platform === 'unknown') {
+    throw new Error('Unsupported or unsafe URL. Please enter a valid public HTTP(S) product URL.');
+  }
   if (platform === 'amazon') {
     return scrapeAmazon(url, options);
   }
   if (platform === 'flipkart') {
     return scrapeFlipkart(url, options);
   }
-  throw new Error('Unsupported platform. Only valid Amazon and Flipkart HTTP(S) URLs are supported.');
+  return scrapeGeneric(url, platform, options);
 };
 
 module.exports = {
   scrapePrice,
   scrapeAmazon,
   scrapeFlipkart,
+  scrapeGeneric,
   parsePriceText,
   detectBotBlock,
   isPrivateIp,
