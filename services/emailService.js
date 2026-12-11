@@ -157,7 +157,10 @@ const sendPriceDropEmail = async (product) => {
   }
 
   const { name, productURL, targetPrice, currentPrice, userEmail, platform } = product;
-  const platformName = platform === 'amazon' ? 'Amazon' : platform === 'flipkart' ? 'Flipkart' : 'Store';
+  const platformName =
+    platform && platform !== 'unknown'
+      ? platform.charAt(0).toUpperCase() + platform.slice(1)
+      : 'Store';
   const savings = Math.max(0, targetPrice - currentPrice).toFixed(2);
   const subject = `🎉 Price Drop Alert! "${name}" is now ₹${currentPrice}`;
   const html = buildAlertHtml({ name, productURL, targetPrice, currentPrice, platformName, savings });
