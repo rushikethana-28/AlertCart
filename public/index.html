@@ -3,84 +3,244 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AlertCart – Price Drop Notifier</title>
+  <title>AlertCart – Smart Price Tracking & Alert System</title>
   <link rel="stylesheet" href="/css/style.css" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛒</text></svg>" />
 </head>
 <body>
 
-  <!-- HEADER -->
-  <header class="header">
-    <div class="header-inner">
-      <div class="logo">🛒 AlertCart</div>
-      <p class="tagline">Track prices. Get notified. Save money.</p>
-    </div>
-  </header>
+  <div class="app-shell">
 
-  <!-- STATS BAR -->
-  <div class="stats-bar">
-    <div class="stat-item">
-      <span class="stat-num" id="stat-total">0</span>
-      <span class="stat-label">Products Tracked</span>
-    </div>
-    <div class="stat-item">
-      <span class="stat-num" id="stat-alerted">0</span>
-      <span class="stat-label">Alerts Sent</span>
-    </div>
-    <div class="stat-item">
-      <span class="stat-num" id="stat-amazon">0</span>
-      <span class="stat-label">Amazon</span>
-    </div>
-    <div class="stat-item">
-      <span class="stat-num" id="stat-flipkart">0</span>
-      <span class="stat-label">Flipkart</span>
+    <!-- MOBILE OVERLAY -->
+    <div id="sidebarOverlay" class="sidebar-overlay hidden" onclick="toggleSidebar(false)"></div>
+
+    <!-- SIDEBAR NAVIGATION -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-brand">
+        <span class="brand-icon">🛒</span>
+        <div>
+          <div class="brand-name">AlertCart</div>
+          <div class="brand-sub">Price Tracking System</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" aria-label="Main navigation">
+        <button class="nav-item active" data-view="dashboard" onclick="switchView('dashboard')">
+          <span class="nav-icon">📊</span>
+          <span>Dashboard</span>
+        </button>
+        <button class="nav-item" data-view="add" onclick="switchView('add')">
+          <span class="nav-icon">➕</span>
+          <span>Add Product</span>
+        </button>
+        <button class="nav-item" data-view="products" onclick="switchView('products')">
+          <span class="nav-icon">📦</span>
+          <span>My Products</span>
+        </button>
+        <button class="nav-item" data-view="alerts" onclick="switchView('alerts')">
+          <span class="nav-icon">🔔</span>
+          <span>Alerts</span>
+          <span id="navAlertBadge" class="nav-badge hidden">0</span>
+        </button>
+        <button class="nav-item" data-view="settings" onclick="switchView('settings')">
+          <span class="nav-icon">⚙️</span>
+          <span>Settings</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="status-pill" id="sidebarStatusPill">
+          <span class="status-dot"></span>
+          <span id="sidebarStatusText">Checking status…</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <div class="main-area">
+
+      <!-- TOP BAR -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="menu-toggle" aria-label="Toggle navigation" onclick="toggleSidebar(true)">☰</button>
+          <div>
+            <h1 id="pageTitle" class="page-title">Product Price Dashboard</h1>
+            <p class="page-subtitle">Track prices across Amazon & Flipkart. Get notified on drops.</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-sm btn-outline" onclick="refreshAllData()">🔄 Refresh</button>
+          <button class="btn btn-sm btn-teal" onclick="switchView('add')">➕ Add Product</button>
+        </div>
+      </header>
+
+      <!-- VIEW: DASHBOARD -->
+      <main class="content-wrap">
+        <section id="view-dashboard" class="view-section">
+
+          <!-- KPI CARDS -->
+          <div class="kpi-grid">
+            <div class="kpi-card kpi-teal">
+              <div class="kpi-num" id="stat-total">0</div>
+              <div class="kpi-label">Total Products</div>
+            </div>
+            <div class="kpi-card kpi-amber">
+              <div class="kpi-num" id="stat-active-alerts">0</div>
+              <div class="kpi-label">Active Alerts</div>
+            </div>
+            <div class="kpi-card kpi-red">
+              <div class="kpi-num" id="stat-drops">0</div>
+              <div class="kpi-label">Price Drops</div>
+            </div>
+          </div>
+
+          <!-- QUICK PLATFORM COUNTS -->
+          <div class="platform-strip">
+            <span>🛍️ Amazon: <strong id="stat-amazon">0</strong></span>
+            <span>🛒 Flipkart: <strong id="stat-flipkart">0</strong></span>
+            <span>📧 Alerts Sent: <strong id="stat-alerted">0</strong></span>
+          </div>
+
+          <!-- PRODUCT PRICE TABLE -->
+          <div class="card">
+            <div class="card-header">
+              <h2>📋 Tracked Products Overview</h2>
+              <button class="btn btn-sm btn-outline" onclick="loadProducts()">🔄 Refresh</button>
+            </div>
+            <div class="table-responsive">
+              <table class="price-table">
+                <thead>
+                  <tr>
+                    <th>Product</th>
+                    <th>Platform</th>
+                    <th>Current Price</th>
+                    <th>Previous</th>
+                    <th>Target</th>
+                    <th>Alert</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="dashboardTableBody">
+                  <tr>
+                    <td colspan="7" class="table-empty">Loading tracked products…</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+        </section>
+
+        <!-- VIEW: ADD PRODUCT -->
+        <section id="view-add" class="view-section hidden">
+          <div class="card form-card">
+            <div class="card-header">
+              <h2>➕ Add Product to Track</h2>
+            </div>
+            <div id="form-alert" class="alert hidden"></div>
+            <form id="addProductForm">
+              <div class="form-group">
+                <label for="productURL">Product URL <span class="req">*</span></label>
+                <input type="url" id="productURL" placeholder="https://www.amazon.in/dp/... or https://www.flipkart.com/..." required />
+                <small class="form-hint">Supports public Amazon and Flipkart product links.</small>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="targetPrice">Target Price (₹) <span class="req">*</span></label>
+                  <input type="number" id="targetPrice" placeholder="e.g. 1499" min="1" step="0.01" required />
+                </div>
+                <div class="form-group">
+                  <label for="userEmail">Alert Email <span class="req">*</span></label>
+                  <input type="email" id="userEmail" placeholder="you@example.com" required />
+                </div>
+              </div>
+              <button type="submit" class="btn btn-teal btn-full" id="addBtn">
+                <span id="addBtnText">🔍 Add & Check Price</span>
+                <span id="addBtnLoader" class="hidden">⏳ Checking price...</span>
+              </button>
+            </form>
+          </div>
+        </section>
+
+        <!-- VIEW: MY PRODUCTS -->
+        <section id="view-products" class="view-section hidden">
+          <div class="card">
+            <div class="card-header">
+              <h2>📦 My Products</h2>
+              <div class="filter-group">
+                <button class="btn btn-sm btn-filter active" data-filter="all" onclick="setPlatformFilter('all', this)">All</button>
+                <button class="btn btn-sm btn-filter" data-filter="amazon" onclick="setPlatformFilter('amazon', this)">Amazon</button>
+                <button class="btn btn-sm btn-filter" data-filter="flipkart" onclick="setPlatformFilter('flipkart', this)">Flipkart</button>
+              </div>
+            </div>
+            <div id="productList">
+              <div class="empty-state">
+                <div class="empty-icon">📭</div>
+                <p>No products tracked yet. Add your first product!</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: ALERTS -->
+        <section id="view-alerts" class="view-section hidden">
+          <div class="card">
+            <div class="card-header">
+              <h2>🔔 Price Drop Alerts</h2>
+            </div>
+            <div id="alertsList">
+              <div class="empty-state">
+                <div class="empty-icon">🔕</div>
+                <p>No price drops detected yet.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: SETTINGS & SYSTEM STATUS -->
+        <section id="view-settings" class="view-section hidden">
+          <div class="card">
+            <div class="card-header">
+              <h2>⚙️ System Status & Settings</h2>
+              <button class="btn btn-sm btn-outline" onclick="loadSystemHealth()">🔄 Check Status</button>
+            </div>
+            <div class="settings-grid" id="settingsGrid">
+              <div class="setting-item">
+                <div class="setting-label">Service Status</div>
+                <div class="setting-value" id="sys-status">Checking…</div>
+              </div>
+              <div class="setting-item">
+                <div class="setting-label">Database (MongoDB)</div>
+                <div class="setting-value" id="sys-db">Checking…</div>
+              </div>
+              <div class="setting-item">
+                <div class="setting-label">Email Notifications</div>
+                <div class="setting-value" id="sys-email">Checking…</div>
+              </div>
+              <div class="setting-item">
+                <div class="setting-label">Background Scheduler</div>
+                <div class="setting-value" id="sys-cron">Checking…</div>
+              </div>
+            </div>
+
+            <div class="admin-check-box">
+              <h3>⚡ Manual Full Price Check (Admin)</h3>
+              <p class="form-hint">If `ADMIN_API_KEY` is configured on the server, enter it below to run a check across all tracked products.</p>
+              <div class="admin-row">
+                <input type="password" id="adminApiKeyInput" placeholder="Enter ADMIN_API_KEY" />
+                <button class="btn btn-sm btn-teal" onclick="runAdminCheckAll()">Run Check All</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <p>🛒 AlertCart – Smart Price Tracking & Alert System &nbsp;|&nbsp; Node.js, Express, MongoDB Atlas</p>
+      </footer>
+
     </div>
   </div>
-
-  <!-- MAIN LAYOUT -->
-  <main class="main-container">
-
-    <!-- ADD PRODUCT FORM -->
-    <section class="card form-section">
-      <h2>➕ Add Product to Track</h2>
-      <div id="form-alert" class="alert hidden"></div>
-      <form id="addProductForm">
-        <div class="form-group">
-          <label for="productURL">Product URL <span class="req">*</span></label>
-          <input type="url" id="productURL" placeholder="https://www.amazon.in/dp/... or https://www.flipkart.com/..." required />
-        </div>
-        <div class="form-row">
-          <div class="form-group">
-            <label for="targetPrice">Target Price (₹) <span class="req">*</span></label>
-            <input type="number" id="targetPrice" placeholder="e.g. 1499" min="1" required />
-          </div>
-          <div class="form-group">
-            <label for="userEmail">Alert Email <span class="req">*</span></label>
-            <input type="email" id="userEmail" placeholder="you@example.com" required />
-          </div>
-        </div>
-        <button type="submit" class="btn btn-primary" id="addBtn">
-          <span id="addBtnText">🔍 Add & Check Price</span>
-          <span id="addBtnLoader" class="hidden">⏳ Checking price...</span>
-        </button>
-      </form>
-    </section>
-
-    <!-- PRODUCT LIST -->
-    <section class="card list-section">
-      <div class="list-header">
-        <h2>📦 Tracked Products</h2>
-        <button class="btn btn-sm" onclick="loadProducts()">🔄 Refresh</button>
-      </div>
-      <div id="productList">
-        <div class="empty-state">
-          <div class="empty-icon">📭</div>
-          <p>No products tracked yet. Add your first product above!</p>
-        </div>
-      </div>
-    </section>
-
-  </main>
 
   <!-- EDIT MODAL -->
   <div id="editModal" class="modal-overlay hidden">
@@ -92,27 +252,40 @@
       <div class="modal-body">
         <input type="hidden" id="editId" />
         <div class="form-group">
-          <label>New Target Price (₹)</label>
-          <input type="number" id="editTargetPrice" placeholder="Enter new target price" />
+          <label for="editTargetPrice">New Target Price (₹)</label>
+          <input type="number" id="editTargetPrice" min="1" step="0.01" placeholder="Enter new target price" />
         </div>
         <div class="form-group">
-          <label>New Alert Email</label>
+          <label for="editUserEmail">New Alert Email</label>
           <input type="email" id="editUserEmail" placeholder="Enter new email" />
         </div>
       </div>
       <div class="modal-footer">
         <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-        <button class="btn btn-primary" onclick="saveEdit()">Save Changes</button>
+        <button class="btn btn-teal" onclick="saveEdit()">Save Changes</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PRICE HISTORY MODAL -->
+  <div id="historyModal" class="modal-overlay hidden">
+    <div class="modal modal-wide">
+      <div class="modal-header">
+        <h3>📈 Price History</h3>
+        <button class="modal-close" onclick="closeHistoryModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="historyProductTitle" class="history-title"></div>
+        <div id="historyContent" class="history-list"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" onclick="closeHistoryModal()">Close</button>
       </div>
     </div>
   </div>
 
   <!-- TOAST NOTIFICATION -->
   <div id="toast" class="toast hidden"></div>
-
-  <footer class="footer">
-    <p>🛒 AlertCart &nbsp;|&nbsp; Final Year DevOps Project &nbsp;|&nbsp; Built with Node.js, MongoDB, Docker & Jenkins</p>
-  </footer>
 
   <script src="/js/app.js"></script>
 </body>
