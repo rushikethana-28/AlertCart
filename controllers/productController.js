@@ -150,7 +150,7 @@ const updateProduct = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Product not found.' });
     }
 
-    const { targetPrice, userEmail } = req.body;
+    const { targetPrice, userEmail, currentPrice } = req.body;
     let hasChanges = false;
     let shouldResetNotified = false;
 
@@ -184,10 +184,22 @@ const updateProduct = async (req, res) => {
       hasChanges = true;
     }
 
+    let parsedCurrent = null;
+    if (currentPrice !== undefined && currentPrice !== null && currentPrice !== '') {
+      parsedCurrent = Number(currentPrice);
+      if (!Number.isFinite(parsedCurrent) || parsedCurrent < 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'currentPrice must be a non-negative number.',
+        });
+      }
+      hasChanges = true;
+    }
+
     if (!hasChanges) {
       return res.status(400).json({
         success: false,
-        message: 'Provide targetPrice or userEmail to update.',
+        message: 'Provide targetPrice, userEmail, or currentPrice to update.',
       });
     }
 
@@ -195,9 +207,24 @@ const updateProduct = async (req, res) => {
       existing.notified = false;
     }
 
+    let emailSent = false;
+    if (parsedCurrent !== null) {
+      const now = new Date();
+      existing.currentPrice = parsedCurrent;
+      existing.lastChecked = now;
+      existing.lastError = null;
+      appendPriceHistory(existing, parsedCurrent, now);
+      const dropResult = await evaluatePriceDrop(existing);
+      emailSent = dropResult.emailSent;
+    }
+
     await existing.save();
 
-    res.status(200).json({ success: true, message: 'Product updated.', data: existing });
+    res.status(200).json({
+      success: true,
+      message: emailSent ? 'Product updated and price drop alert sent!' : 'Product updated.',
+      data: existing,
+    });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
