@@ -85,6 +85,18 @@ const getPreviousPrice = (product) => {
 const isPriceDropped = (p) =>
   p.currentPrice !== null && p.currentPrice !== undefined && p.currentPrice <= p.targetPrice;
 
+const formatPlatformName = (platform) => {
+  if (!platform || platform === 'unknown') return 'Store';
+  return platform.charAt(0).toUpperCase() + platform.slice(1);
+};
+
+const getPlatformBadgeClass = (platform) => {
+  if (platform === 'amazon') return 'badge-amazon';
+  if (platform === 'flipkart') return 'badge-flipkart';
+  if (!platform || platform === 'unknown') return 'badge-unknown';
+  return 'badge-store';
+};
+
 // ── Navigation / Views ────────────────────────────────────
 const toggleSidebar = (open) => {
   const sidebar = document.getElementById('sidebar');
@@ -145,12 +157,15 @@ const updateStats = (products) => {
   const alertedCount = products.filter(p => p.notified).length;
   const amazonCount = products.filter(p => p.platform === 'amazon').length;
   const flipkartCount = products.filter(p => p.platform === 'flipkart').length;
+  const otherCount = products.filter(p => p.platform !== 'amazon' && p.platform !== 'flipkart').length;
 
   document.getElementById('stat-total').textContent = products.length;
   document.getElementById('stat-active-alerts').textContent = products.length;
   document.getElementById('stat-drops').textContent = dropsCount;
   document.getElementById('stat-amazon').textContent = amazonCount;
   document.getElementById('stat-flipkart').textContent = flipkartCount;
+  const otherEl = document.getElementById('stat-other');
+  if (otherEl) otherEl.textContent = otherCount;
   document.getElementById('stat-alerted').textContent = alertedCount;
 
   const badge = document.getElementById('navAlertBadge');
@@ -168,7 +183,8 @@ const renderDashboardTable = (products) => {
   dashboardTableBody.innerHTML = products.map(p => {
     const dropped = isPriceDropped(p);
     const prevPrice = getPreviousPrice(p);
-    const platformName = p.platform === 'amazon' ? 'Amazon' : p.platform === 'flipkart' ? 'Flipkart' : 'Unknown';
+    const platformName = formatPlatformName(p.platform);
+    const badgeClass = getPlatformBadgeClass(p.platform);
     const alertBadge = dropped || p.notified
       ? '<span class="alert-pill alert-pill-on">🔔 ON</span>'
       : '<span class="alert-pill alert-pill-watch">✓ OK</span>';
@@ -177,9 +193,9 @@ const renderDashboardTable = (products) => {
       <tr>
         <td>
           <div class="td-product-name" title="${escHtml(p.name)}">${escHtml(p.name)}</div>
-          <a class="td-product-link" href="${escHtml(p.productURL)}" target="_blank" rel="noopener">View on ${platformName} ↗</a>
+          <a class="td-product-link" href="${escHtml(p.productURL)}" target="_blank" rel="noopener">View on ${escHtml(platformName)} ↗</a>
         </td>
-        <td><span class="badge badge-${escHtml(p.platform)}">${platformName}</span></td>
+        <td><span class="badge ${badgeClass}">${escHtml(platformName)}</span></td>
         <td class="${dropped ? 'price-drop-val' : 'price-ok-val'}">${formatRupees(p.currentPrice)}</td>
         <td class="price-prev-val">${formatRupees(prevPrice)}</td>
         <td>${formatRupees(p.targetPrice)}</td>
@@ -204,11 +220,9 @@ const renderProductCard = (p) => {
     ? 'price-na'
     : hasDrop ? 'price-current-drop' : 'price-current-ok';
 
-  const platformBadge = p.platform === 'amazon'
-    ? '<span class="badge badge-amazon">Amazon</span>'
-    : p.platform === 'flipkart'
-      ? '<span class="badge badge-flipkart">Flipkart</span>'
-      : '<span class="badge badge-unknown">Unknown</span>';
+  const platformName = formatPlatformName(p.platform);
+  const badgeClass = getPlatformBadgeClass(p.platform);
+  const platformBadge = `<span class="badge ${badgeClass}">${escHtml(platformName)}</span>`;
 
   const notifiedBadge = p.notified
     ? '<span class="badge badge-notified">✓ Alert Sent</span>' : '';
@@ -270,7 +284,9 @@ const renderProductCard = (p) => {
 const renderMyProducts = (products) => {
   const filtered = activePlatformFilter === 'all'
     ? products
-    : products.filter(p => p.platform === activePlatformFilter);
+    : activePlatformFilter === 'other'
+      ? products.filter(p => p.platform !== 'amazon' && p.platform !== 'flipkart')
+      : products.filter(p => p.platform === activePlatformFilter);
 
   if (!filtered.length) {
     productList.innerHTML = `
