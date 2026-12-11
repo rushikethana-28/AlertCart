@@ -7,7 +7,9 @@ const path = require('path');
 const mongoose = require('mongoose');
 const { connectDB, isDBConnected } = require('./config/db');
 const productRoutes = require('./routes/productRoutes');
+const authRoutes = require('./routes/authRoutes');
 const { isEmailConfigured } = require('./services/emailService');
+const { isAdminLoginConfigured } = require('./services/authService');
 const { startPriceChecker, stopPriceChecker } = require('./services/priceChecker');
 
 const app = express();
@@ -57,6 +59,7 @@ const apiLimiter = rateLimit({
 app.use(express.static(path.join(__dirname, 'public')));
 
 // API Routes
+app.use('/api/auth', apiLimiter, authRoutes);
 app.use('/api/products', apiLimiter, productRoutes);
 
 // Health check endpoint
@@ -67,6 +70,7 @@ app.get('/health', (req, res) => {
     service: 'AlertCart',
     database: dbConnected ? 'connected' : 'disconnected',
     emailConfigured: isEmailConfigured(),
+    adminLoginConfigured: isAdminLoginConfigured(),
     cronEnabled: process.env.ENABLE_CRON !== 'false',
     cronSchedule: process.env.CRON_SCHEDULE || '0 */6 * * *',
     timestamp: new Date().toISOString(),
