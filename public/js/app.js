@@ -189,11 +189,16 @@ const renderDashboardTable = (products) => {
       ? '<span class="alert-pill alert-pill-on">🔔 ON</span>'
       : '<span class="alert-pill alert-pill-watch">✓ OK</span>';
 
+    const scrapeWarn = (p.currentPrice === null || p.currentPrice === undefined) && p.lastError
+      ? `<div class="td-scrape-warn" title="${escHtml(p.lastError)}">⚠️ ${escHtml(p.lastError.slice(0, 65))}${p.lastError.length > 65 ? '…' : ''}</div>`
+      : '';
+
     return `
       <tr>
         <td>
           <div class="td-product-name" title="${escHtml(p.name)}">${escHtml(p.name)}</div>
           <a class="td-product-link" href="${escHtml(p.productURL)}" target="_blank" rel="noopener">View on ${escHtml(platformName)} ↗</a>
+          ${scrapeWarn}
         </td>
         <td><span class="badge ${badgeClass}">${escHtml(platformName)}</span></td>
         <td class="${dropped ? 'price-drop-val' : 'price-ok-val'}">${formatRupees(p.currentPrice)}</td>
@@ -230,7 +235,12 @@ const renderProductCard = (p) => {
   const dropBanner = hasDrop
     ? `<div style="background:#dcfce7;color:#166534;border-radius:6px;padding:8px 12px;margin-top:10px;font-size:0.85rem;font-weight:600;">
          🎉 Price has dropped to ${formatRupees(p.currentPrice)}! Saving ₹${Math.max(0, p.targetPrice - p.currentPrice).toFixed(0)}.
-       </div>` : '';
+       </div>`
+    : (p.currentPrice === null || p.currentPrice === undefined) && p.lastError
+      ? `<div style="background:#fef3c7;color:#92400e;border-radius:6px;padding:8px 12px;margin-top:10px;font-size:0.82rem;">
+           ⚠️ ${escHtml(p.lastError)}
+         </div>`
+      : '';
 
   const historyCount = Array.isArray(p.priceHistory) ? p.priceHistory.length : 0;
 
