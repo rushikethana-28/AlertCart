@@ -136,6 +136,12 @@ const productSchema = new mongoose.Schema({
     trim: true,
     lowercase: true,
   },
+  ownerId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null,
+    index: true,
+  },
   platform: {
     type: String,
     trim: true,
