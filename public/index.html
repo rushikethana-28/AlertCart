@@ -229,11 +229,33 @@
             </div>
 
             <div class="admin-check-box">
-              <h3>⚡ Manual Full Price Check (Admin)</h3>
-              <p class="form-hint">If <code>ADMIN_API_KEY</code> is configured on the server, enter it below to run a check across all tracked products.</p>
-              <div class="admin-row">
-                <input type="password" id="adminApiKeyInput" placeholder="Enter ADMIN_API_KEY" />
-                <button class="btn btn-sm btn-teal" onclick="runAdminCheckAll()">Run Check All</button>
+              <h3>🔐 Admin Login &amp; Controls</h3>
+              <p id="adminNotConfiguredMsg" class="form-hint hidden">
+                Admin login is not configured yet. Set <code>ADMIN_EMAIL</code> and <code>ADMIN_PASSWORD</code> in your server environment variables (Render Dashboard → Environment).
+              </p>
+
+              <form id="adminLoginForm" class="admin-login-form">
+                <div class="form-row">
+                  <div class="form-group">
+                    <label for="adminEmailInput">Admin Email</label>
+                    <input type="email" id="adminEmailInput" placeholder="admin@alertcart.com" required />
+                  </div>
+                  <div class="form-group">
+                    <label for="adminPasswordInput">Admin Password</label>
+                    <input type="password" id="adminPasswordInput" placeholder="Enter admin password" required />
+                  </div>
+                </div>
+                <button type="submit" class="btn btn-sm btn-teal" id="adminLoginBtn">🔑 Sign In as Admin</button>
+              </form>
+
+              <div id="adminControlsPanel" class="admin-controls hidden">
+                <div class="admin-session-bar">
+                  <span>✅ Signed in as <strong id="adminSessionEmail"></strong></span>
+                  <button type="button" class="btn btn-xs btn-outline" onclick="adminLogout()">Sign Out</button>
+                </div>
+                <div class="admin-action-row">
+                  <button type="button" class="btn btn-sm btn-teal" id="runCheckAllBtn" onclick="runAdminCheckAll()">⚡ Run Check All Now</button>
+                </div>
               </div>
             </div>
           </div>
