@@ -48,7 +48,7 @@ const addProduct = async (req, res) => {
     if (platform === 'unknown') {
       return res.status(400).json({
         success: false,
-        message: 'Only valid public Amazon and Flipkart product URLs are supported.',
+        message: 'Please enter a valid public HTTP(S) product URL.',
       });
     }
 
