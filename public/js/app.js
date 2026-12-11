@@ -344,6 +344,12 @@ const loadSystemHealth = async () => {
     document.getElementById('sys-cron').textContent = data.cronEnabled
       ? `✅ Active (${data.cronSchedule || '0 */6 * * *'})`
       : '⏸️ Disabled';
+    const scraperApiEl = document.getElementById('sys-scraper-api');
+    if (scraperApiEl) {
+      scraperApiEl.textContent = data.scraperApiConfigured
+        ? '✅ Enabled (blocked-site fallback)'
+        : 'ℹ️ Optional (not set)';
+    }
   } catch {
     pill.className = 'status-pill err';
     pillText.textContent = 'Server Unreachable';
@@ -535,6 +541,7 @@ const openEdit = (id, targetPrice, userEmail) => {
   document.getElementById('editId').value = id;
   document.getElementById('editTargetPrice').value = targetPrice;
   document.getElementById('editUserEmail').value = userEmail;
+  document.getElementById('editCurrentPrice').value = '';
   document.getElementById('editModal').classList.remove('hidden');
 };
 
@@ -542,19 +549,25 @@ const closeModal = () =>
   document.getElementById('editModal').classList.add('hidden');
 
 const saveEdit = async () => {
-  const id          = document.getElementById('editId').value;
-  const targetPrice = document.getElementById('editTargetPrice').value;
-  const userEmail   = document.getElementById('editUserEmail').value;
+  const id           = document.getElementById('editId').value;
+  const targetPrice  = document.getElementById('editTargetPrice').value;
+  const userEmail    = document.getElementById('editUserEmail').value;
+  const currentPrice = document.getElementById('editCurrentPrice').value.trim();
+
+  const payload = { targetPrice, userEmail };
+  if (currentPrice !== '') {
+    payload.currentPrice = currentPrice;
+  }
 
   try {
     const res = await fetch(`${API}/${id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ targetPrice, userEmail }),
+      body: JSON.stringify(payload),
     });
     const data = await res.json();
     if (data.success) {
-      showToast('✏️ Product updated!');
+      showToast(data.message || '✏️ Product updated!');
       closeModal();
       loadProducts();
     } else {
