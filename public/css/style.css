@@ -526,8 +526,18 @@ h1, h2, h3, .brand-name, .kpi-num {
   border-top: 1px solid var(--border);
   padding-top: 18px;
 }
-.admin-check-box h3 { font-size: 0.98rem; margin-bottom: 6px; }
-.admin-row { display: flex; gap: 10px; margin-top: 10px; max-width: 520px; }
+.admin-check-box h3 { font-size: 0.98rem; margin-bottom: 10px; }
+.admin-login-form { max-width: 560px; margin-top: 8px; }
+.admin-controls { margin-top: 10px; }
+.admin-session-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  font-size: 0.9rem;
+}
+.admin-action-row { display: flex; gap: 10px; flex-wrap: wrap; }
 
 /* ---- EMPTY STATE ---- */
 .empty-state { text-align: center; padding: 44px 20px; color: var(--text-muted); }
