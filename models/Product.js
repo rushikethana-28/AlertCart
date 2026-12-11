@@ -1,3 +1,4 @@
+const net = require('node:net');
 const mongoose = require('mongoose');
 
 const AMAZON_HOSTS = new Set([
@@ -25,10 +26,24 @@ const AMAZON_HOSTS = new Set([
   'a.co',
 ]);
 
+const BLOCKED_LOCAL_SUFFIXES = ['.local', '.internal', '.localhost', '.lan', '.home', '.corp', '.arpa'];
+const SECOND_LEVEL_TLDS = new Set(['co', 'com', 'org', 'net', 'gov', 'edu', 'ac', 'in']);
+
 const matchesDomain = (host, domain) => host === domain || host.endsWith(`.${domain}`);
 
+const extractStoreSlug = (host) => {
+  const parts = host.split('.').filter(Boolean);
+  if (parts.length < 2) return 'web';
+  const sld = parts[parts.length - 2];
+  if (parts.length >= 3 && SECOND_LEVEL_TLDS.has(sld) && parts[parts.length - 1].length === 2) {
+    return parts[parts.length - 3].replace(/[^a-z0-9-]/g, '') || 'web';
+  }
+  return sld.replace(/[^a-z0-9-]/g, '') || 'web';
+};
+
 /**
- * Detect supported e-commerce platform from a product URL while rejecting SSRF-unsafe URLs.
+ * Detect e-commerce platform slug from any valid public HTTP(S) URL while rejecting SSRF-unsafe URLs.
+ * Returns 'unknown' for invalid, private, local, or unsafe URLs.
  */
 const detectPlatform = (rawUrl) => {
   try {
@@ -44,7 +59,19 @@ const detectPlatform = (rawUrl) => {
     }
 
     const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
-    if (!host || host === 'localhost' || /^[\d.]+$/.test(host) || host.includes(':')) {
+    if (!host || host === 'localhost' || net.isIP(host) !== 0 || host.includes(':')) {
+      return 'unknown';
+    }
+    if (!host.includes('.')) {
+      return 'unknown';
+    }
+    if (BLOCKED_LOCAL_SUFFIXES.some((suffix) => host.endsWith(suffix))) {
+      return 'unknown';
+    }
+
+    const labels = host.split('.');
+    const tld = labels[labels.length - 1];
+    if (!/^[a-z]{2,24}$/.test(tld)) {
       return 'unknown';
     }
 
@@ -58,7 +85,7 @@ const detectPlatform = (rawUrl) => {
       return 'flipkart';
     }
 
-    return 'unknown';
+    return extractStoreSlug(host);
   } catch {
     return 'unknown';
   }
@@ -111,7 +138,8 @@ const productSchema = new mongoose.Schema({
   },
   platform: {
     type: String,
-    enum: ['amazon', 'flipkart', 'unknown'],
+    trim: true,
+    lowercase: true,
     default: 'unknown',
   },
   notified: {
