@@ -226,6 +226,10 @@
                 <div class="setting-label">Background Scheduler</div>
                 <div class="setting-value" id="sys-cron">Checking…</div>
               </div>
+              <div class="setting-item">
+                <div class="setting-label">ScraperAPI Fallback</div>
+                <div class="setting-value" id="sys-scraper-api">Checking…</div>
+              </div>
             </div>
 
             <div class="admin-check-box">
@@ -285,6 +289,10 @@
         <div class="form-group">
           <label for="editUserEmail">New Alert Email</label>
           <input type="email" id="editUserEmail" placeholder="Enter new email" />
+        </div>
+        <div class="form-group">
+          <label for="editCurrentPrice">Manual Current Price (₹)</label>
+          <input type="number" id="editCurrentPrice" min="0" step="0.01" placeholder="Optional — set manually if site blocks scraping" />
         </div>
       </div>
       <div class="modal-footer">
