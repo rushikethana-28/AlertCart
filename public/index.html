@@ -45,7 +45,7 @@
       <form id="userRegisterForm" class="hidden">
         <div class="form-group">
           <label for="registerName">Full Name</label>
-          <input type="text" id="registerName" placeholder="e.g. Rushikethana" minlength="2" required />
+          <input type="text" id="registerName" placeholder="Enter your full name" minlength="2" required />
         </div>
         <div class="form-group">
           <label for="registerEmail">Email Address</label>
@@ -93,7 +93,11 @@
           <span>Alerts</span>
           <span id="navAlertBadge" class="nav-badge hidden">0</span>
         </button>
-        <button class="nav-item" data-view="settings" onclick="switchView('settings')">
+        <button class="nav-item" data-view="performance" onclick="switchView('performance')">
+          <span class="nav-icon">📈</span>
+          <span>Performance</span>
+        </button>
+        <button id="navSettingsBtn" class="nav-item hidden" data-view="settings" onclick="switchView('settings')">
           <span class="nav-icon">⚙️</span>
           <span>Settings</span>
         </button>
@@ -257,7 +261,44 @@
           </div>
         </section>
 
-        <!-- VIEW: SETTINGS & SYSTEM STATUS -->
+        <!-- VIEW: PERFORMANCE (USERS) -->
+        <section id="view-performance" class="view-section hidden">
+          <div class="card">
+            <div class="card-header">
+              <h2>📈 Tracking &amp; Website Performance</h2>
+              <button class="btn btn-sm btn-outline" onclick="refreshAllData()">🔄 Refresh</button>
+            </div>
+            <div class="settings-grid">
+              <div class="setting-item">
+                <div class="setting-label">Total Potential Savings</div>
+                <div class="setting-value perf-good" id="perf-savings">₹0</div>
+              </div>
+              <div class="setting-item">
+                <div class="setting-label">Price Fetch Success Rate</div>
+                <div class="setting-value" id="perf-success-rate">0%</div>
+              </div>
+              <div class="setting-item">
+                <div class="setting-label">Total Price Checks Recorded</div>
+                <div class="setting-value" id="perf-total-checks">0</div>
+              </div>
+              <div class="setting-item">
+                <div class="setting-label">Website Response &amp; Uptime</div>
+                <div class="setting-value" id="perf-uptime">Checking…</div>
+              </div>
+              <div class="setting-item">
+                <div class="setting-label">API Health &amp; Latency</div>
+                <div class="setting-value" id="perf-latency">Checking…</div>
+              </div>
+              <div class="setting-item">
+                <div class="setting-label">Database Status</div>
+                <div class="setting-value" id="perf-db">Checking…</div>
+              </div>
+            </div>
+            <div id="perfBreakdown" class="perf-breakdown"></div>
+          </div>
+        </section>
+
+        <!-- VIEW: SETTINGS & SYSTEM STATUS (ADMIN ONLY) -->
         <section id="view-settings" class="view-section hidden">
           <div class="card">
             <div class="card-header">
