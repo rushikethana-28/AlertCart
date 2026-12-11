@@ -12,6 +12,7 @@ const {
   detectBotBlock,
   isPrivateIp,
   assertPublicSafeUrl,
+  extractFallbackNameFromUrl,
 } = require('../services/scraper');
 const {
   isEmailConfigured,
@@ -24,17 +25,21 @@ const {
 } = require('../services/priceChecker');
 const { app } = require('../server');
 
-test('detectPlatform identifies supported hosts and blocks SSRF-unsafe URLs', () => {
+test('detectPlatform identifies any public store slug and blocks SSRF-unsafe URLs', () => {
   assert.equal(Product.detectPlatform('https://www.amazon.in/dp/B09G9BL5CP'), 'amazon');
   assert.equal(Product.detectPlatform('https://amzn.in/d/abc123'), 'amazon');
   assert.equal(Product.detectPlatform('https://www.flipkart.com/apple-iphone/p/itm123'), 'flipkart');
   assert.equal(Product.detectPlatform('https://dl.flipkart.com/s/xyz'), 'flipkart');
-  assert.equal(Product.detectPlatform('https://evil.com/?q=amazon.in'), 'unknown');
-  assert.equal(Product.detectPlatform('https://amazon.evil.com/dp/123'), 'unknown');
+  assert.equal(Product.detectPlatform('https://www.myntra.com/shoes/nike/123/buy'), 'myntra');
+  assert.equal(Product.detectPlatform('https://www.meesho.com/men-casual-shirt/p/61x5x8'), 'meesho');
+  assert.equal(Product.detectPlatform('https://www.nykaa.com/foundation/p/31074'), 'nykaa');
+  assert.equal(Product.detectPlatform('https://www.croma.com/apple-macbook/p/123'), 'croma');
+  assert.equal(Product.detectPlatform('https://www.ebay.co.uk/itm/123456'), 'ebay');
   assert.equal(Product.detectPlatform('https://user:pass@www.amazon.in/dp/123'), 'unknown');
   assert.equal(Product.detectPlatform('https://www.amazon.in:8080/dp/123'), 'unknown');
   assert.equal(Product.detectPlatform('http://127.0.0.1/dp/123'), 'unknown');
   assert.equal(Product.detectPlatform('http://localhost:3000/dp/123'), 'unknown');
+  assert.equal(Product.detectPlatform('http://intranet.local/product'), 'unknown');
   assert.equal(Product.detectPlatform('javascript:alert(1)'), 'unknown');
   assert.equal(Product.detectPlatform('not-a-url'), 'unknown');
 });
@@ -145,6 +150,77 @@ test('scrapePrice extracts Amazon and Flipkart HTML, blocks SSRF redirects, and 
   const flipkartRes = await scrapePrice('https://www.flipkart.com/test-keyboard/p/itm1', { verifyDns: false });
   assert.equal(flipkartRes.name, 'Test Mechanical Keyboard');
   assert.equal(flipkartRes.price, 3199);
+
+  axios.get = async () => ({
+    status: 200,
+    headers: {},
+    data: `
+      <html>
+        <head>
+          <script type="application/ld+json">
+            {"@context":"https://schema.org","@graph":[{"@type":"Product","name":"Nike Air Max","offers":{"@type":"AggregateOffer","lowPrice":"6499"}}]}
+          </script>
+        </head>
+        <body><h1>Nike Air Max</h1></body>
+      </html>
+    `,
+  });
+
+  const genericJsonLd = await scrapePrice('https://www.myntra.com/shoes/nike/123/buy', { verifyDns: false });
+  assert.equal(genericJsonLd.name, 'Nike Air Max');
+  assert.equal(genericJsonLd.price, 6499);
+
+  axios.get = async () => ({
+    status: 200,
+    headers: {},
+    data: `
+      <html>
+        <head>
+          <meta property="og:title" content="Croma 4K Smart TV" />
+          <meta property="product:price:amount" content="34990" />
+        </head>
+        <body></body>
+      </html>
+    `,
+  });
+
+  const genericMeta = await scrapePrice('https://www.croma.com/tv/p/123', { verifyDns: false });
+  assert.equal(genericMeta.name, 'Croma 4K Smart TV');
+  assert.equal(genericMeta.price, 34990);
+
+  axios.get = async () => ({
+    status: 200,
+    headers: {},
+    data: `
+      <html>
+        <head>
+          <script id="__NEXT_DATA__" type="application/json">
+            {"props":{"pageProps":{"product":{"productName":"Meesho Cotton Kurti","discountedPrice":449}}}}
+          </script>
+        </head>
+        <body></body>
+      </html>
+    `,
+  });
+
+  const nextDataRes = await scrapePrice('https://www.meesho.com/kurti/p/123', { verifyDns: false });
+  assert.equal(nextDataRes.name, 'Meesho Cotton Kurti');
+  assert.equal(nextDataRes.price, 449);
+
+  axios.get = async () => ({
+    status: 200,
+    headers: {},
+    data: `<html><body><script>window.__myx = {"pdpData":{"name":"Myntra Embedded Shirt","price":{"discounted":799}}};</script></body></html>`,
+  });
+
+  const myxRes = await scrapePrice('https://www.myntra.com/shirts/roadster/123/buy', { verifyDns: false });
+  assert.equal(myxRes.name, 'Myntra Embedded Shirt');
+  assert.equal(myxRes.price, 799);
+
+  assert.equal(
+    extractFallbackNameFromUrl('https://www.myntra.com/tshirts/roadster/roadster-men-navy-blue-tshirt/2275365/buy', 'Myntra'),
+    'Roadster Men Navy Blue Tshirt'
+  );
 
   // Redirect to internal metadata IP must be blocked
   axios.get = async () => ({
@@ -347,9 +423,64 @@ test('Express HTTP API validates payloads, serves dashboard, protects admin endp
   });
   assert.equal(badPriceRes.status, 400);
 
-  // Admin endpoint fails closed without ADMIN_API_KEY
+  // Admin endpoint fails closed without ADMIN_API_KEY or ADMIN_EMAIL/ADMIN_PASSWORD
+  const prevAdminEmail = process.env.ADMIN_EMAIL;
+  const prevAdminPass = process.env.ADMIN_PASSWORD;
+  const prevSessionSecret = process.env.SESSION_SECRET;
+  t.after(() => {
+    process.env.ADMIN_EMAIL = prevAdminEmail;
+    process.env.ADMIN_PASSWORD = prevAdminPass;
+    process.env.SESSION_SECRET = prevSessionSecret;
+  });
+
   delete process.env.ADMIN_API_KEY;
+  delete process.env.ADMIN_EMAIL;
+  delete process.env.ADMIN_PASSWORD;
   assert.equal((await fetch(`${baseUrl}/api/products/check-all`, { method: 'POST' })).status, 403);
+  const unconfiguredAuth = await (await fetch(`${baseUrl}/api/auth/status`)).json();
+  assert.equal(unconfiguredAuth.configured, false);
+  assert.equal(unconfiguredAuth.authenticated, false);
+
+  // Admin login flow with signed HttpOnly cookie
+  process.env.ADMIN_EMAIL = 'admin@alertcart.com';
+  process.env.ADMIN_PASSWORD = 'strong-test-password';
+  process.env.SESSION_SECRET = 'test-session-secret-123';
+
+  const badLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'admin@alertcart.com', password: 'wrong' }),
+  });
+  assert.equal(badLoginRes.status, 401);
+
+  const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'admin@alertcart.com', password: 'strong-test-password' }),
+  });
+  assert.equal(loginRes.status, 200);
+  const setCookie = loginRes.headers.get('set-cookie') || '';
+  assert.match(setCookie, /alertcart_admin=/);
+  assert.match(setCookie, /HttpOnly/i);
+
+  const cookiePair = setCookie.split(';')[0];
+  const authStatusRes = await (
+    await fetch(`${baseUrl}/api/auth/status`, { headers: { cookie: cookiePair } })
+  ).json();
+  assert.equal(authStatusRes.configured, true);
+  assert.equal(authStatusRes.authenticated, true);
+  assert.equal(authStatusRes.adminEmail, 'admin@alertcart.com');
+
+  const checkAllWithCookie = await fetch(`${baseUrl}/api/products/check-all`, {
+    method: 'POST',
+    headers: { cookie: cookiePair },
+  });
+  assert.equal(checkAllWithCookie.status, 200);
+
+  const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, { method: 'POST' });
+  assert.equal(logoutRes.status, 200);
+
+  // Fallback ADMIN_API_KEY still works for programmatic cron callers
   process.env.ADMIN_API_KEY = 'super-secret-admin-key';
   assert.equal((await fetch(`${baseUrl}/api/products/check-all`, { method: 'POST' })).status, 401);
 });
