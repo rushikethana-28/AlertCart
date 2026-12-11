@@ -119,6 +119,7 @@ const switchView = (viewName) => {
 
   if (viewName === 'settings') {
     loadSystemHealth();
+    loadAdminAuthStatus();
   }
 };
 
@@ -350,16 +351,81 @@ const loadSystemHealth = async () => {
   }
 };
 
-const runAdminCheckAll = async () => {
-  const key = document.getElementById('adminApiKeyInput').value.trim();
-  if (!key) {
-    showToast('Enter ADMIN_API_KEY first.', 'error');
-    return;
+const loadAdminAuthStatus = async () => {
+  const notConfiguredEl = document.getElementById('adminNotConfiguredMsg');
+  const loginForm = document.getElementById('adminLoginForm');
+  const controlsPanel = document.getElementById('adminControlsPanel');
+  const sessionEmailEl = document.getElementById('adminSessionEmail');
+
+  try {
+    const res = await fetch('/api/auth/status');
+    const data = await res.json();
+
+    if (!data.configured) {
+      notConfiguredEl.classList.remove('hidden');
+      loginForm.classList.add('hidden');
+      controlsPanel.classList.add('hidden');
+      return;
+    }
+
+    notConfiguredEl.classList.add('hidden');
+    if (data.authenticated) {
+      sessionEmailEl.textContent = data.adminEmail || 'Admin';
+      loginForm.classList.add('hidden');
+      controlsPanel.classList.remove('hidden');
+    } else {
+      loginForm.classList.remove('hidden');
+      controlsPanel.classList.add('hidden');
+    }
+  } catch {
+    // Keep form visible if status lookup fails
   }
+};
+
+document.getElementById('adminLoginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('adminLoginBtn');
+  const email = document.getElementById('adminEmailInput').value.trim();
+  const password = document.getElementById('adminPasswordInput').value;
+
+  btn.disabled = true;
+  try {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast('✅ Signed in as admin.');
+      document.getElementById('adminPasswordInput').value = '';
+      loadAdminAuthStatus();
+    } else {
+      showToast(data.message || 'Login failed.', 'error');
+    }
+  } catch {
+    showToast('Network error during login.', 'error');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+const adminLogout = async () => {
+  try {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    showToast('Signed out.');
+    loadAdminAuthStatus();
+  } catch {
+    showToast('Logout failed.', 'error');
+  }
+};
+
+const runAdminCheckAll = async () => {
+  const btn = document.getElementById('runCheckAllBtn');
+  if (btn) btn.disabled = true;
   try {
     const res = await fetch(`${API}/check-all`, {
       method: 'POST',
-      headers: { 'x-admin-key': key },
     });
     const data = await res.json();
     if (res.ok && data.success) {
@@ -367,15 +433,19 @@ const runAdminCheckAll = async () => {
       loadProducts();
     } else {
       showToast(data.message || 'Admin check failed.', 'error');
+      if (res.status === 401) loadAdminAuthStatus();
     }
   } catch {
     showToast('Network error during admin check.', 'error');
+  } finally {
+    if (btn) btn.disabled = false;
   }
 };
 
 const refreshAllData = () => {
   loadProducts();
   loadSystemHealth();
+  loadAdminAuthStatus();
 };
 
 // ── Add Product ───────────────────────────────────────────
