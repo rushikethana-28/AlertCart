@@ -26,6 +26,7 @@ const VIEW_TITLES = {
   add: 'Add Product to Track',
   products: 'My Tracked Products',
   alerts: 'Price Drop Alerts',
+  performance: 'Tracking & Website Performance',
   settings: 'Settings & System Status',
 };
 
@@ -108,6 +109,9 @@ const toggleSidebar = (open) => {
 };
 
 const switchView = (viewName) => {
+  if (viewName === 'settings' && !(currentUser && currentUser.isAdmin)) {
+    viewName = 'performance';
+  }
   document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden'));
   const target = document.getElementById(`view-${viewName}`);
   if (target) target.classList.remove('hidden');
@@ -122,6 +126,10 @@ const switchView = (viewName) => {
   if (viewName === 'settings') {
     loadSystemHealth();
     loadAdminAuthStatus();
+  }
+  if (viewName === 'performance') {
+    renderPerformanceView(allProducts);
+    loadSystemHealth();
   }
   if (viewName === 'add' && currentUser) {
     const emailInput = document.getElementById('userEmail');
@@ -153,6 +161,7 @@ const enterDashboard = (user) => {
   currentUser = user;
   document.getElementById('sidebarUserName').textContent = user.name || 'User';
   document.getElementById('sidebarUserEmail').textContent = user.email || '';
+  document.getElementById('navSettingsBtn').classList.toggle('hidden', !user.isAdmin);
   document.getElementById('authScreen').classList.add('hidden');
   document.getElementById('appShell').classList.remove('hidden');
 
@@ -161,6 +170,7 @@ const enterDashboard = (user) => {
     emailInput.value = user.email || '';
   }
 
+  switchView('dashboard');
   refreshAllData();
   if (!refreshInterval) {
     refreshInterval = setInterval(loadProducts, 60000);
@@ -294,6 +304,49 @@ const renderAllViews = () => {
   renderDashboardTable(allProducts);
   renderMyProducts(allProducts);
   renderAlertsView(allProducts);
+  renderPerformanceView(allProducts);
+};
+
+const formatUptime = (seconds) => {
+  const s = Math.max(0, Math.floor(Number(seconds) || 0));
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const secs = s % 60;
+  if (hrs > 0) return `${hrs}h ${mins}m`;
+  if (mins > 0) return `${mins}m ${secs}s`;
+  return `${secs}s`;
+};
+
+const renderPerformanceView = (products) => {
+  const total = products.length;
+  const withPrice = products.filter(p => p.currentPrice !== null && p.currentPrice !== undefined);
+  const successRate = total > 0 ? Math.round((withPrice.length / total) * 100) : 100;
+  const totalSavings = products.reduce((sum, p) => {
+    if (isPriceDropped(p)) {
+      return sum + Math.max(0, p.targetPrice - p.currentPrice);
+    }
+    return sum;
+  }, 0);
+  const totalChecks = products.reduce(
+    (sum, p) => sum + (Array.isArray(p.priceHistory) ? p.priceHistory.length : 0),
+    0
+  );
+
+  document.getElementById('perf-savings').textContent = formatRupees(Math.round(totalSavings));
+  document.getElementById('perf-success-rate').textContent = `${successRate}% (${withPrice.length}/${total})`;
+  document.getElementById('perf-total-checks').textContent = totalChecks;
+
+  const byPlatform = {};
+  for (const p of products) {
+    const label = formatPlatformName(p.platform);
+    byPlatform[label] = (byPlatform[label] || 0) + 1;
+  }
+
+  const breakdownEl = document.getElementById('perfBreakdown');
+  const entries = Object.entries(byPlatform);
+  breakdownEl.innerHTML = entries.length
+    ? entries.map(([name, count]) => `<span class="perf-chip">${escHtml(name)}: ${count}</span>`).join('')
+    : '<span>Add products to see your store-by-store performance breakdown.</span>';
 };
 
 const updateStats = (products) => {
@@ -468,18 +521,26 @@ const renderAlertsView = (products) => {
   alertsList.innerHTML = drops.map(renderProductCard).join('');
 };
 
-// ── Health / Settings ─────────────────────────────────────
+// ── Health / Settings / Performance ───────────────────────
 const loadSystemHealth = async () => {
   const pill = document.getElementById('sidebarStatusPill');
   const pillText = document.getElementById('sidebarStatusText');
+  const startedAt = performance.now();
 
   try {
     const res = await fetch('/health');
+    const latencyMs = Math.round(performance.now() - startedAt);
     const data = await res.json();
     const ok = res.ok && data.status === 'OK';
 
     pill.className = `status-pill ${ok ? 'ok' : 'err'}`;
     pillText.textContent = ok ? 'System Online' : 'DB Disconnected';
+
+    document.getElementById('perf-uptime').textContent = ok
+      ? `✅ Online (${formatUptime(data.uptime)})`
+      : '⚠️ Degraded';
+    document.getElementById('perf-latency').textContent = `⚡ ${latencyMs} ms`;
+    document.getElementById('perf-db').textContent = data.database === 'connected' ? '✅ Connected' : '❌ Disconnected';
 
     document.getElementById('sys-status').textContent = data.status || 'Unknown';
     document.getElementById('sys-db').textContent = data.database === 'connected' ? '✅ Connected' : '❌ Disconnected';
@@ -496,6 +557,9 @@ const loadSystemHealth = async () => {
   } catch {
     pill.className = 'status-pill err';
     pillText.textContent = 'Server Unreachable';
+    document.getElementById('perf-uptime').textContent = '❌ Offline';
+    document.getElementById('perf-latency').textContent = '—';
+    document.getElementById('perf-db').textContent = '❌ Unreachable';
     document.getElementById('sys-status').textContent = 'Offline';
   }
 };
