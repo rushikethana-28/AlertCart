@@ -77,6 +77,7 @@ const addProduct = async (req, res) => {
       targetPrice: parsedTarget,
       currentPrice,
       userEmail: cleanEmail,
+      ownerId: req.user.userId,
       platform,
       lastChecked,
       lastError,
@@ -109,7 +110,7 @@ const addProduct = async (req, res) => {
  */
 const getProducts = async (req, res) => {
   try {
-    const products = await Product.find({}).sort({ createdAt: -1 });
+    const products = await Product.find({ ownerId: req.user.userId }).sort({ createdAt: -1 });
     res.status(200).json({ success: true, count: products.length, data: products });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -125,7 +126,7 @@ const getProductById = async (req, res) => {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, message: 'Invalid product ID.' });
     }
-    const product = await Product.findById(req.params.id);
+    const product = await Product.findOne({ _id: req.params.id, ownerId: req.user.userId });
     if (!product) {
       return res.status(404).json({ success: false, message: 'Product not found.' });
     }
@@ -137,7 +138,7 @@ const getProductById = async (req, res) => {
 
 /**
  * PUT /api/products/:id
- * Update target price or email while preserving notified status when alert conditions are unchanged
+ * Update target price, email, or manual current price while preserving notified status when alert conditions are unchanged
  */
 const updateProduct = async (req, res) => {
   try {
@@ -145,7 +146,7 @@ const updateProduct = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid product ID.' });
     }
 
-    const existing = await Product.findById(req.params.id);
+    const existing = await Product.findOne({ _id: req.params.id, ownerId: req.user.userId });
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Product not found.' });
     }
@@ -239,7 +240,7 @@ const deleteProduct = async (req, res) => {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, message: 'Invalid product ID.' });
     }
-    const product = await Product.findByIdAndDelete(req.params.id);
+    const product = await Product.findOneAndDelete({ _id: req.params.id, ownerId: req.user.userId });
     if (!product) {
       return res.status(404).json({ success: false, message: 'Product not found.' });
     }
@@ -259,7 +260,7 @@ const checkProductNow = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid product ID.' });
     }
 
-    const product = await Product.findById(req.params.id);
+    const product = await Product.findOne({ _id: req.params.id, ownerId: req.user.userId });
     if (!product) {
       return res.status(404).json({ success: false, message: 'Product not found.' });
     }
