@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const Product = require('../models/Product');
-const { scrapePrice } = require('../services/scraper');
+const { scrapePrice, extractFallbackNameFromUrl } = require('../services/scraper');
 const {
   appendPriceHistory,
   evaluatePriceDrop,
@@ -53,7 +53,10 @@ const addProduct = async (req, res) => {
     }
 
     // Scrape name and current price immediately
-    let name = 'Unknown Product';
+    let name = extractFallbackNameFromUrl(
+      cleanUrl,
+      platform.charAt(0).toUpperCase() + platform.slice(1)
+    );
     let currentPrice = null;
     let lastChecked = null;
     let lastError = null;
