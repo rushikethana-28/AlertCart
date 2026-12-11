@@ -5,6 +5,12 @@ const cheerio = require('cheerio');
 const { detectPlatform } = require('../models/Product');
 
 const MAX_REDIRECTS = 5;
+const SCRAPER_API_PLACEHOLDERS = new Set(['', 'your_scraperapi_key']);
+
+const isScraperApiConfigured = () => {
+  const key = process.env.SCRAPER_API_KEY;
+  return Boolean(key && !SCRAPER_API_PLACEHOLDERS.has(String(key).trim()));
+};
 
 // Common browser headers to avoid false-positive bot filtering
 const HEADERS = {
@@ -325,10 +331,41 @@ const extractMetaProduct = ($) => {
 };
 
 /**
- * Fetch HTML safely with SSRF-checked redirects and HTTP status inspection.
+ * Fetch HTML through ScraperAPI when configured and direct request is blocked.
+ */
+const fetchViaScraperApi = async (url, platformLabel, verifyDns = true) => {
+  if (verifyDns) {
+    await assertPublicSafeUrl(url);
+  }
+
+  const response = await axios.get('https://api.scraperapi.com/', {
+    params: {
+      api_key: process.env.SCRAPER_API_KEY.trim(),
+      url,
+      country_code: 'in',
+    },
+    timeout: 30000,
+    validateStatus: (status) => status < 600,
+  });
+
+  if (response.status >= 400) {
+    throw new Error(`${platformLabel} via ScraperAPI returned HTTP ${response.status}`);
+  }
+
+  const blockReason = detectBotBlock(response.status, response.data);
+  if (blockReason) {
+    throw new Error(`${platformLabel} via ScraperAPI: ${blockReason}`);
+  }
+
+  return response.data;
+};
+
+/**
+ * Fetch HTML safely with SSRF-checked redirects, HTTP status inspection, and optional ScraperAPI fallback.
  */
 const fetchProductPage = async (url, platformLabel, verifyDns = true) => {
   let currentUrl = url;
+  let directError = null;
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
     if (verifyDns) {
@@ -349,17 +386,28 @@ const fetchProductPage = async (url, platformLabel, verifyDns = true) => {
 
     const blockReason = detectBotBlock(response.status, response.data);
     if (blockReason) {
-      throw new Error(`${platformLabel}: ${blockReason}`);
+      directError = new Error(`${platformLabel}: ${blockReason}`);
+      break;
     }
 
     if (response.status >= 400) {
-      throw new Error(`${platformLabel} returned HTTP ${response.status}`);
+      directError = new Error(`${platformLabel} returned HTTP ${response.status}`);
+      break;
     }
 
     return response.data;
   }
 
-  throw new Error(`${platformLabel}: Too many redirects`);
+  if (!directError) {
+    directError = new Error(`${platformLabel}: Too many redirects`);
+  }
+
+  if (isScraperApiConfigured()) {
+    console.warn(`⚠️  Direct fetch blocked (${directError.message}); retrying via ScraperAPI...`);
+    return fetchViaScraperApi(url, platformLabel, verifyDns);
+  }
+
+  throw directError;
 };
 
 /**
@@ -575,4 +623,5 @@ module.exports = {
   isPrivateIp,
   assertPublicSafeUrl,
   extractFallbackNameFromUrl,
+  isScraperApiConfigured,
 };
