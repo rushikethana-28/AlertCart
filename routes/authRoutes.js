@@ -8,6 +8,7 @@ const {
   SESSION_TTL_MS,
   USER_SESSION_TTL_MS,
   isAdminLoginConfigured,
+  isAdminEmailMatch,
   verifyAdminCredentials,
   createAdminSessionToken,
   getAdminSession,
@@ -56,6 +57,7 @@ router.get('/me', (req, res) => {
   if (!session) {
     return res.json({ success: true, authenticated: false, user: null });
   }
+  const isAdmin = Boolean(getAdminSession(req)) || isAdminEmailMatch(session.email);
   return res.json({
     success: true,
     authenticated: true,
@@ -63,6 +65,7 @@ router.get('/me', (req, res) => {
       id: session.userId,
       name: session.name,
       email: session.email,
+      isAdmin,
     },
   });
 });
@@ -109,6 +112,7 @@ router.post('/register', loginLimiter, async (req, res) => {
         id: String(user._id),
         name: user.name,
         email: user.email,
+        isAdmin: isAdminEmailMatch(user.email),
       },
     });
   } catch (err) {
@@ -146,6 +150,7 @@ router.post('/user-login', loginLimiter, async (req, res) => {
         id: String(user._id),
         name: user.name,
         email: user.email,
+        isAdmin: isAdminEmailMatch(user.email),
       },
     });
   } catch (err) {
