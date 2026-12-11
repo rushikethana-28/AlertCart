@@ -298,7 +298,18 @@ test('Express HTTP API validates payloads, serves dashboard, protects admin endp
 
   const homeRes = await fetch(`${baseUrl}/`);
   assert.equal(homeRes.status, 200);
-  assert.match(await homeRes.text(), /AlertCart/);
+  const homeHtml = await homeRes.text();
+  assert.match(homeHtml, /AlertCart/);
+  assert.match(homeHtml, /Product Price Dashboard/);
+  assert.match(homeHtml, /Total Products/);
+  assert.match(homeHtml, /Active Alerts/);
+  assert.match(homeHtml, /Price Drops/);
+  assert.match(homeHtml, /view-settings/);
+
+  const healthNoDb = await fetch(`${baseUrl}/health`);
+  const healthNoDbBody = await healthNoDb.json();
+  assert.equal(typeof healthNoDbBody.emailConfigured, 'boolean');
+  assert.equal(typeof healthNoDbBody.cronEnabled, 'boolean');
 
   const api404 = await fetch(`${baseUrl}/api/missing`);
   assert.equal(api404.status, 404);
