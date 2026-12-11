@@ -333,6 +333,12 @@ h1, h2, h3, .brand-name, .kpi-num {
   margin-top: 3px;
 }
 .td-product-link:hover { text-decoration: underline; }
+.td-scrape-warn {
+  font-size: 0.72rem;
+  color: #b45309;
+  margin-top: 3px;
+  max-width: 210px;
+}
 
 .price-drop-val { color: var(--success); font-weight: 700; }
 .price-ok-val { color: var(--text); font-weight: 600; }
