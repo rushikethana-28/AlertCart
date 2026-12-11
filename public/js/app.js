@@ -1,19 +1,42 @@
 /* ============================================================
-   AlertCart – Frontend App Logic
+   AlertCart – Frontend Dashboard & Application Logic
    ============================================================ */
 
 const API = '/api/products';
 
 // ── DOM refs ──────────────────────────────────────────────
-const form         = document.getElementById('addProductForm');
-const productList  = document.getElementById('productList');
-const formAlert    = document.getElementById('form-alert');
-const addBtn       = document.getElementById('addBtn');
-const addBtnText   = document.getElementById('addBtnText');
-const addBtnLoader = document.getElementById('addBtnLoader');
-const toast        = document.getElementById('toast');
+const form               = document.getElementById('addProductForm');
+const productList        = document.getElementById('productList');
+const dashboardTableBody = document.getElementById('dashboardTableBody');
+const alertsList         = document.getElementById('alertsList');
+const formAlert          = document.getElementById('form-alert');
+const addBtn             = document.getElementById('addBtn');
+const addBtnText         = document.getElementById('addBtnText');
+const addBtnLoader       = document.getElementById('addBtnLoader');
+const toast              = document.getElementById('toast');
+
+let allProducts = [];
+let productsById = {};
+let activePlatformFilter = 'all';
+
+const VIEW_TITLES = {
+  dashboard: 'Product Price Dashboard',
+  add: 'Add Product to Track',
+  products: 'My Tracked Products',
+  alerts: 'Price Drop Alerts',
+  settings: 'Settings & System Status',
+};
 
 // ── Helpers ───────────────────────────────────────────────
+const escHtml = (str) =>
+  String(str ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  }[c]));
+
 const showToast = (msg, type = 'success') => {
   toast.textContent = msg;
   toast.className = `toast ${type}`;
@@ -26,7 +49,7 @@ const showAlert = (msg, type) => {
   formAlert.className = `alert alert-${type}`;
   formAlert.textContent = msg;
   formAlert.classList.remove('hidden');
-  setTimeout(() => formAlert.classList.add('hidden'), 5000);
+  setTimeout(() => formAlert.classList.add('hidden'), 6000);
 };
 
 const setLoading = (loading) => {
@@ -38,108 +61,296 @@ const setLoading = (loading) => {
 const formatDate = (dateStr) => {
   if (!dateStr) return 'Never';
   return new Date(dateStr).toLocaleString('en-IN', {
-    day: '2-digit', month: 'short', year: 'numeric',
-    hour: '2-digit', minute: '2-digit',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
   });
 };
 
-let productsById = {};
+const formatRupees = (val) => {
+  if (val === null || val === undefined || Number.isNaN(Number(val))) return '—';
+  return `₹${Number(val).toLocaleString('en-IN')}`;
+};
 
-// ── Load & Render Products ────────────────────────────────
+const getPreviousPrice = (product) => {
+  const history = Array.isArray(product.priceHistory) ? product.priceHistory : [];
+  if (history.length >= 2) {
+    return history[history.length - 2].price;
+  }
+  return null;
+};
+
+const isPriceDropped = (p) =>
+  p.currentPrice !== null && p.currentPrice !== undefined && p.currentPrice <= p.targetPrice;
+
+// ── Navigation / Views ────────────────────────────────────
+const toggleSidebar = (open) => {
+  const sidebar = document.getElementById('sidebar');
+  const overlay = document.getElementById('sidebarOverlay');
+  sidebar.classList.toggle('open', open);
+  overlay.classList.toggle('hidden', !open);
+};
+
+const switchView = (viewName) => {
+  document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden'));
+  const target = document.getElementById(`view-${viewName}`);
+  if (target) target.classList.remove('hidden');
+
+  document.querySelectorAll('.nav-item').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.view === viewName);
+  });
+
+  document.getElementById('pageTitle').textContent = VIEW_TITLES[viewName] || 'AlertCart';
+  toggleSidebar(false);
+
+  if (viewName === 'settings') {
+    loadSystemHealth();
+  }
+};
+
+const setPlatformFilter = (platform, btn) => {
+  activePlatformFilter = platform;
+  document.querySelectorAll('.btn-filter').forEach(el => el.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  renderMyProducts(allProducts);
+};
+
+// ── Load & Render ─────────────────────────────────────────
 const loadProducts = async () => {
   try {
     const res = await fetch(API);
     const data = await res.json();
-    const products = data.data || [];
-    productsById = Object.fromEntries(products.map(p => [p._id, p]));
-    renderProducts(products);
-  } catch (err) {
-    productList.innerHTML = `<p class="alert alert-error">Failed to load products. Is the server running?</p>`;
+    allProducts = data.data || [];
+    productsById = Object.fromEntries(allProducts.map(p => [p._id, p]));
+    renderAllViews();
+  } catch {
+    dashboardTableBody.innerHTML =
+      '<tr><td colspan="7" class="table-empty">Failed to load products. Is the server running?</td></tr>';
+    productList.innerHTML =
+      '<p class="alert alert-error">Failed to load products. Is the server running?</p>';
   }
 };
 
-const renderProducts = (products) => {
-  // Update stats
-  document.getElementById('stat-total').textContent = products.length;
-  document.getElementById('stat-alerted').textContent = products.filter(p => p.notified).length;
-  document.getElementById('stat-amazon').textContent = products.filter(p => p.platform === 'amazon').length;
-  document.getElementById('stat-flipkart').textContent = products.filter(p => p.platform === 'flipkart').length;
+const renderAllViews = () => {
+  updateStats(allProducts);
+  renderDashboardTable(allProducts);
+  renderMyProducts(allProducts);
+  renderAlertsView(allProducts);
+};
 
+const updateStats = (products) => {
+  const dropsCount = products.filter(isPriceDropped).length;
+  const alertedCount = products.filter(p => p.notified).length;
+  const amazonCount = products.filter(p => p.platform === 'amazon').length;
+  const flipkartCount = products.filter(p => p.platform === 'flipkart').length;
+
+  document.getElementById('stat-total').textContent = products.length;
+  document.getElementById('stat-active-alerts').textContent = products.length;
+  document.getElementById('stat-drops').textContent = dropsCount;
+  document.getElementById('stat-amazon').textContent = amazonCount;
+  document.getElementById('stat-flipkart').textContent = flipkartCount;
+  document.getElementById('stat-alerted').textContent = alertedCount;
+
+  const badge = document.getElementById('navAlertBadge');
+  badge.textContent = dropsCount;
+  badge.classList.toggle('hidden', dropsCount === 0);
+};
+
+const renderDashboardTable = (products) => {
   if (!products.length) {
+    dashboardTableBody.innerHTML =
+      '<tr><td colspan="7" class="table-empty">No products tracked yet. Click "Add Product" to start tracking prices.</td></tr>';
+    return;
+  }
+
+  dashboardTableBody.innerHTML = products.map(p => {
+    const dropped = isPriceDropped(p);
+    const prevPrice = getPreviousPrice(p);
+    const platformName = p.platform === 'amazon' ? 'Amazon' : p.platform === 'flipkart' ? 'Flipkart' : 'Unknown';
+    const alertBadge = dropped || p.notified
+      ? '<span class="alert-pill alert-pill-on">🔔 ON</span>'
+      : '<span class="alert-pill alert-pill-watch">✓ OK</span>';
+
+    return `
+      <tr>
+        <td>
+          <div class="td-product-name" title="${escHtml(p.name)}">${escHtml(p.name)}</div>
+          <a class="td-product-link" href="${escHtml(p.productURL)}" target="_blank" rel="noopener">View on ${platformName} ↗</a>
+        </td>
+        <td><span class="badge badge-${escHtml(p.platform)}">${platformName}</span></td>
+        <td class="${dropped ? 'price-drop-val' : 'price-ok-val'}">${formatRupees(p.currentPrice)}</td>
+        <td class="price-prev-val">${formatRupees(prevPrice)}</td>
+        <td>${formatRupees(p.targetPrice)}</td>
+        <td>${alertBadge}</td>
+        <td>
+          <div class="table-actions">
+            <button class="btn btn-xs btn-check" onclick="checkNow('${p._id}', this)" title="Check current price">⚡</button>
+            <button class="btn btn-xs btn-hist" onclick="openHistoryById('${p._id}')" title="View price history">📈</button>
+            <button class="btn btn-xs btn-edit" onclick="openEditById('${p._id}')" title="Edit target price">✏️</button>
+            <button class="btn btn-xs btn-del" onclick="deleteProduct('${p._id}')" title="Delete product">🗑️</button>
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join('');
+};
+
+const renderProductCard = (p) => {
+  const hasDrop = isPriceDropped(p);
+  const prevPrice = getPreviousPrice(p);
+  const priceClass = (p.currentPrice === null || p.currentPrice === undefined)
+    ? 'price-na'
+    : hasDrop ? 'price-current-drop' : 'price-current-ok';
+
+  const platformBadge = p.platform === 'amazon'
+    ? '<span class="badge badge-amazon">Amazon</span>'
+    : p.platform === 'flipkart'
+      ? '<span class="badge badge-flipkart">Flipkart</span>'
+      : '<span class="badge badge-unknown">Unknown</span>';
+
+  const notifiedBadge = p.notified
+    ? '<span class="badge badge-notified">✓ Alert Sent</span>' : '';
+
+  const dropBanner = hasDrop
+    ? `<div style="background:#dcfce7;color:#166534;border-radius:6px;padding:8px 12px;margin-top:10px;font-size:0.85rem;font-weight:600;">
+         🎉 Price has dropped to ${formatRupees(p.currentPrice)}! Saving ₹${Math.max(0, p.targetPrice - p.currentPrice).toFixed(0)}.
+       </div>` : '';
+
+  const historyCount = Array.isArray(p.priceHistory) ? p.priceHistory.length : 0;
+
+  return `
+    <div class="product-card ${p.notified ? 'notified' : ''}" id="card-${p._id}">
+      <div class="pc-top">
+        <div style="flex:1;min-width:0">
+          <div class="pc-name">${escHtml(p.name)}</div>
+          <a class="pc-url" href="${escHtml(p.productURL)}" target="_blank" rel="noopener">
+            🔗 ${escHtml(p.productURL.substring(0, 70))}${p.productURL.length > 70 ? '…' : ''}
+          </a>
+        </div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end">
+          ${platformBadge} ${notifiedBadge}
+        </div>
+      </div>
+
+      <div class="pc-prices">
+        <div class="price-item">
+          <div class="price-label">Target Price</div>
+          <div class="price-value price-target">${formatRupees(p.targetPrice)}</div>
+        </div>
+        <div class="price-item">
+          <div class="price-label">Previous Price</div>
+          <div class="price-value price-na">${formatRupees(prevPrice)}</div>
+        </div>
+        <div class="price-item">
+          <div class="price-label">Current Price</div>
+          <div class="price-value ${priceClass}">${formatRupees(p.currentPrice)}</div>
+        </div>
+      </div>
+
+      ${dropBanner}
+
+      <div class="pc-meta">
+        <span>📧 ${escHtml(p.userEmail)}</span>
+        <span>🕐 Added: ${formatDate(p.createdAt)}</span>
+        <span>🔍 Checked: ${formatDate(p.lastChecked)}</span>
+        ${historyCount > 0 ? `<span>📈 History: ${historyCount} check${historyCount === 1 ? '' : 's'}</span>` : ''}
+      </div>
+
+      <div class="pc-actions">
+        <button class="btn btn-sm btn-check" onclick="checkNow('${p._id}', this)">⚡ Check Now</button>
+        <button class="btn btn-sm btn-hist" onclick="openHistoryById('${p._id}')">📈 History</button>
+        <button class="btn btn-sm btn-edit" onclick="openEditById('${p._id}')">✏️ Edit</button>
+        <button class="btn btn-sm btn-del" onclick="deleteProduct('${p._id}')">🗑️ Delete</button>
+      </div>
+    </div>`;
+};
+
+const renderMyProducts = (products) => {
+  const filtered = activePlatformFilter === 'all'
+    ? products
+    : products.filter(p => p.platform === activePlatformFilter);
+
+  if (!filtered.length) {
     productList.innerHTML = `
       <div class="empty-state">
         <div class="empty-icon">📭</div>
-        <p>No products tracked yet. Add your first product above!</p>
+        <p>No products found for this filter.</p>
       </div>`;
     return;
   }
 
-  productList.innerHTML = products.map(p => {
-    const hasDrop = p.currentPrice !== null && p.currentPrice <= p.targetPrice;
-    const priceClass = p.currentPrice === null ? 'price-na'
-      : hasDrop ? 'price-current-drop' : 'price-current-ok';
-    const priceDisplay = p.currentPrice !== null ? `₹${p.currentPrice.toLocaleString('en-IN')}` : '—';
-
-    const platformBadge = p.platform === 'amazon'
-      ? '<span class="badge badge-amazon">Amazon</span>'
-      : p.platform === 'flipkart'
-        ? '<span class="badge badge-flipkart">Flipkart</span>'
-        : '<span class="badge badge-unknown">Unknown</span>';
-
-    const notifiedBadge = p.notified
-      ? '<span class="badge badge-notified">✓ Alert Sent</span>' : '';
-
-    const dropBanner = hasDrop
-      ? `<div style="background:#eafaf1;color:#1e8449;border-radius:6px;padding:8px 12px;margin-top:10px;font-size:0.85rem;font-weight:600;">
-           🎉 Price has dropped to ₹${p.currentPrice}! Saving ₹${(p.targetPrice - p.currentPrice).toFixed(0)}.
-         </div>` : '';
-
-    return `
-      <div class="product-card ${p.notified ? 'notified' : ''}" id="card-${p._id}">
-        <div class="pc-top">
-          <div style="flex:1;min-width:0">
-            <div class="pc-name">${escHtml(p.name)}</div>
-            <a class="pc-url" href="${escHtml(p.productURL)}" target="_blank" rel="noopener">
-              🔗 ${escHtml(p.productURL.substring(0, 60))}${p.productURL.length > 60 ? '…' : ''}
-            </a>
-          </div>
-          <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end">
-            ${platformBadge} ${notifiedBadge}
-          </div>
-        </div>
-
-        <div class="pc-prices">
-          <div class="price-item">
-            <div class="price-label">Target Price</div>
-            <div class="price-value price-target">₹${p.targetPrice.toLocaleString('en-IN')}</div>
-          </div>
-          <div style="display:flex;align-items:center;color:#ccc;font-size:1.3rem">→</div>
-          <div class="price-item">
-            <div class="price-label">Current Price</div>
-            <div class="price-value ${priceClass}">${priceDisplay}</div>
-          </div>
-        </div>
-
-        ${dropBanner}
-
-        <div class="pc-meta">
-          <span>📧 ${escHtml(p.userEmail)}</span>
-          <span>🕐 Added: ${formatDate(p.createdAt)}</span>
-          <span>🔍 Checked: ${formatDate(p.lastChecked)}</span>
-          ${Array.isArray(p.priceHistory) && p.priceHistory.length > 0 ? `<span>📈 History: ${p.priceHistory.length} check${p.priceHistory.length === 1 ? '' : 's'}</span>` : ''}
-        </div>
-
-        <div class="pc-actions">
-          <button class="btn btn-sm btn-check" onclick="checkNow('${p._id}', this)">⚡ Check Now</button>
-          <button class="btn btn-sm btn-edit"  onclick="openEditById('${p._id}')">✏️ Edit</button>
-          <button class="btn btn-sm btn-del"   onclick="deleteProduct('${p._id}')">🗑️ Delete</button>
-        </div>
-      </div>`;
-  }).join('');
+  productList.innerHTML = filtered.map(renderProductCard).join('');
 };
 
-const escHtml = (str) =>
-  String(str).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const renderAlertsView = (products) => {
+  const drops = products.filter(p => isPriceDropped(p) || p.notified);
+  if (!drops.length) {
+    alertsList.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">🔕</div>
+        <p>No price drops triggered yet. Active price watches appear on your Dashboard.</p>
+      </div>`;
+    return;
+  }
+
+  alertsList.innerHTML = drops.map(renderProductCard).join('');
+};
+
+// ── Health / Settings ─────────────────────────────────────
+const loadSystemHealth = async () => {
+  const pill = document.getElementById('sidebarStatusPill');
+  const pillText = document.getElementById('sidebarStatusText');
+
+  try {
+    const res = await fetch('/health');
+    const data = await res.json();
+    const ok = res.ok && data.status === 'OK';
+
+    pill.className = `status-pill ${ok ? 'ok' : 'err'}`;
+    pillText.textContent = ok ? 'System Online' : 'DB Disconnected';
+
+    document.getElementById('sys-status').textContent = data.status || 'Unknown';
+    document.getElementById('sys-db').textContent = data.database === 'connected' ? '✅ Connected' : '❌ Disconnected';
+    document.getElementById('sys-email').textContent = data.emailConfigured ? '✅ Configured' : '⚠️ Not configured';
+    document.getElementById('sys-cron').textContent = data.cronEnabled
+      ? `✅ Active (${data.cronSchedule || '0 */6 * * *'})`
+      : '⏸️ Disabled';
+  } catch {
+    pill.className = 'status-pill err';
+    pillText.textContent = 'Server Unreachable';
+    document.getElementById('sys-status').textContent = 'Offline';
+  }
+};
+
+const runAdminCheckAll = async () => {
+  const key = document.getElementById('adminApiKeyInput').value.trim();
+  if (!key) {
+    showToast('Enter ADMIN_API_KEY first.', 'error');
+    return;
+  }
+  try {
+    const res = await fetch(`${API}/check-all`, {
+      method: 'POST',
+      headers: { 'x-admin-key': key },
+    });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast('✅ Full price check completed!');
+      loadProducts();
+    } else {
+      showToast(data.message || 'Admin check failed.', 'error');
+    }
+  } catch {
+    showToast('Network error during admin check.', 'error');
+  }
+};
+
+const refreshAllData = () => {
+  loadProducts();
+  loadSystemHealth();
+};
 
 // ── Add Product ───────────────────────────────────────────
 form.addEventListener('submit', async (e) => {
@@ -147,9 +358,9 @@ form.addEventListener('submit', async (e) => {
   setLoading(true);
 
   const payload = {
-    productURL:  document.getElementById('productURL').value.trim(),
+    productURL: document.getElementById('productURL').value.trim(),
     targetPrice: document.getElementById('targetPrice').value,
-    userEmail:   document.getElementById('userEmail').value.trim(),
+    userEmail: document.getElementById('userEmail').value.trim(),
   };
 
   try {
@@ -165,12 +376,13 @@ form.addEventListener('submit', async (e) => {
         ? `₹${data.data.currentPrice}`
         : '— (will retry automatically)';
       showAlert(`✅ "${data.data.name}" added! Current price: ${priceText}`, 'success');
+      showToast('Product added to tracking!');
       form.reset();
-      loadProducts();
+      await loadProducts();
     } else {
       showAlert(`❌ ${data.message}`, 'error');
     }
-  } catch (err) {
+  } catch {
     showAlert('❌ Network error. Please check if the server is running.', 'error');
   } finally {
     setLoading(false);
@@ -183,22 +395,37 @@ const deleteProduct = async (id) => {
   try {
     const res = await fetch(`${API}/${id}`, { method: 'DELETE' });
     const data = await res.json();
-    if (data.success) { showToast('🗑️ Product removed.'); loadProducts(); }
-    else showToast(data.message, 'error');
-  } catch { showToast('Delete failed.', 'error'); }
+    if (data.success) {
+      showToast('🗑️ Product removed.');
+      loadProducts();
+    } else {
+      showToast(data.message, 'error');
+    }
+  } catch {
+    showToast('Delete failed.', 'error');
+  }
 };
 
 // ── Check Now ─────────────────────────────────────────────
 const checkNow = async (id, btn) => {
+  const prevLabel = btn.textContent;
   btn.disabled = true;
-  btn.textContent = '⏳...';
+  btn.textContent = '⏳';
   try {
     const res = await fetch(`${API}/${id}/check`, { method: 'POST' });
     const data = await res.json();
-    if (data.success) { showToast(data.message); loadProducts(); }
-    else showToast(data.message, 'error');
-  } catch { showToast('Check failed.', 'error'); }
-  finally { btn.disabled = false; btn.textContent = '⚡ Check Now'; }
+    if (data.success) {
+      showToast(data.message);
+      loadProducts();
+    } else {
+      showToast(data.message, 'error');
+    }
+  } catch {
+    showToast('Check failed.', 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prevLabel;
+  }
 };
 
 // ── Edit Modal ────────────────────────────────────────────
@@ -230,17 +457,49 @@ const saveEdit = async () => {
       body: JSON.stringify({ targetPrice, userEmail }),
     });
     const data = await res.json();
-    if (data.success) { showToast('✏️ Product updated!'); closeModal(); loadProducts(); }
-    else showToast(data.message, 'error');
-  } catch { showToast('Update failed.', 'error'); }
+    if (data.success) {
+      showToast('✏️ Product updated!');
+      closeModal();
+      loadProducts();
+    } else {
+      showToast(data.message, 'error');
+    }
+  } catch {
+    showToast('Update failed.', 'error');
+  }
 };
 
-// Close modal on overlay click
+// ── History Modal ─────────────────────────────────────────
+const openHistoryById = (id) => {
+  const product = productsById[id];
+  if (!product) return;
+  document.getElementById('historyProductTitle').textContent = product.name;
+  const history = Array.isArray(product.priceHistory) ? [...product.priceHistory].reverse() : [];
+
+  const container = document.getElementById('historyContent');
+  if (!history.length) {
+    container.innerHTML = '<p class="form-hint">No price history checks recorded yet.</p>';
+  } else {
+    container.innerHTML = history.map(entry => `
+      <div class="history-row">
+        <span>${formatDate(entry.checkedAt)}</span>
+        <strong>${formatRupees(entry.price)}</strong>
+      </div>
+    `).join('');
+  }
+  document.getElementById('historyModal').classList.remove('hidden');
+};
+
+const closeHistoryModal = () =>
+  document.getElementById('historyModal').classList.add('hidden');
+
 document.getElementById('editModal').addEventListener('click', (e) => {
   if (e.target === e.currentTarget) closeModal();
 });
+document.getElementById('historyModal').addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) closeHistoryModal();
+});
 
 // ── Init ──────────────────────────────────────────────────
-loadProducts();
-// Auto-refresh every 60 seconds
+refreshAllData();
 setInterval(loadProducts, 60000);
