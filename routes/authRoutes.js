@@ -122,7 +122,7 @@ router.post('/register', loginLimiter, async (req, res) => {
 });
 
 // @route   POST /api/auth/user-login
-// @desc    Sign in to an existing user account
+// @desc    Sign in to an existing user account (or directly with configured ADMIN_EMAIL + ADMIN_PASSWORD)
 router.post('/user-login', loginLimiter, async (req, res) => {
   try {
     const { email, password } = req.body || {};
@@ -133,8 +133,20 @@ router.post('/user-login', loginLimiter, async (req, res) => {
       return res.status(400).json({ success: false, message: 'Email and password are required.' });
     }
 
-    const user = await User.findOne({ email: cleanEmail });
-    if (!user || !User.verifyPassword(rawPass, user.passwordHash)) {
+    const adminMatch = verifyAdminCredentials(cleanEmail, rawPass);
+    let user = await User.findOne({ email: cleanEmail });
+
+    if (adminMatch) {
+      if (!user) {
+        user = await User.create({
+          name: 'Admin',
+          email: cleanEmail,
+          passwordHash: User.hashPassword(rawPass),
+        });
+      }
+      const adminToken = createAdminSessionToken(cleanEmail);
+      res.cookie(COOKIE_NAME, adminToken, getCookieOptions(req, SESSION_TTL_MS));
+    } else if (!user || !User.verifyPassword(rawPass, user.passwordHash)) {
       return res.status(401).json({ success: false, message: 'Invalid email or password.' });
     }
 
@@ -150,7 +162,7 @@ router.post('/user-login', loginLimiter, async (req, res) => {
         id: String(user._id),
         name: user.name,
         email: user.email,
-        isAdmin: isAdminEmailMatch(user.email),
+        isAdmin: adminMatch || isAdminEmailMatch(user.email),
       },
     });
   } catch (err) {
@@ -160,9 +172,10 @@ router.post('/user-login', loginLimiter, async (req, res) => {
 });
 
 // @route   POST /api/auth/user-logout
-// @desc    Sign out user session
+// @desc    Sign out user and admin sessions
 router.post('/user-logout', (req, res) => {
   res.clearCookie(USER_COOKIE_NAME, { path: '/' });
+  res.clearCookie(COOKIE_NAME, { path: '/' });
   res.json({ success: true, message: 'Signed out.' });
 });
 
