@@ -12,7 +12,55 @@
 </head>
 <body>
 
-  <div class="app-shell">
+  <!-- AUTH SCREEN (SIGN IN / CREATE ACCOUNT) -->
+  <div id="authScreen" class="auth-screen">
+    <div class="auth-card">
+      <div class="auth-header">
+        <span class="brand-icon">🛒</span>
+        <div>
+          <div class="brand-name">AlertCart</div>
+          <div class="brand-sub">Smart Price Tracking &amp; Alert System</div>
+        </div>
+      </div>
+
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab active" data-auth-tab="login" onclick="switchAuthTab('login')">Sign In</button>
+        <button type="button" class="auth-tab" data-auth-tab="register" onclick="switchAuthTab('register')">Create Account</button>
+      </div>
+
+      <div id="authAlert" class="alert hidden"></div>
+
+      <form id="userLoginForm">
+        <div class="form-group">
+          <label for="loginEmail">Email Address</label>
+          <input type="email" id="loginEmail" placeholder="you@example.com" required />
+        </div>
+        <div class="form-group">
+          <label for="loginPassword">Password</label>
+          <input type="password" id="loginPassword" placeholder="Enter your password" required />
+        </div>
+        <button type="submit" class="btn btn-teal btn-full" id="userLoginBtn">🔑 Sign In</button>
+      </form>
+
+      <form id="userRegisterForm" class="hidden">
+        <div class="form-group">
+          <label for="registerName">Full Name</label>
+          <input type="text" id="registerName" placeholder="e.g. Rushikethana" minlength="2" required />
+        </div>
+        <div class="form-group">
+          <label for="registerEmail">Email Address</label>
+          <input type="email" id="registerEmail" placeholder="you@example.com" required />
+        </div>
+        <div class="form-group">
+          <label for="registerPassword">Password</label>
+          <input type="password" id="registerPassword" placeholder="Minimum 6 characters" minlength="6" required />
+        </div>
+        <button type="submit" class="btn btn-teal btn-full" id="userRegisterBtn">🚀 Create Account</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="appShell" class="app-shell hidden">
 
     <!-- MOBILE OVERLAY -->
     <div id="sidebarOverlay" class="sidebar-overlay hidden" onclick="toggleSidebar(false)"></div>
@@ -52,6 +100,13 @@
       </nav>
 
       <div class="sidebar-footer">
+        <div class="user-card" id="sidebarUserCard">
+          <div class="user-card-info">
+            <div class="user-card-name" id="sidebarUserName">User</div>
+            <div class="user-card-email" id="sidebarUserEmail"></div>
+          </div>
+          <button type="button" class="btn-signout" onclick="userLogout()" title="Sign out">Sign Out</button>
+        </div>
         <div class="status-pill" id="sidebarStatusPill">
           <span class="status-dot"></span>
           <span id="sidebarStatusText">Checking status…</span>
