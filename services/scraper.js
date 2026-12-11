@@ -1,0 +1,323 @@
+const dns = require('node:dns').promises;
+const net = require('node:net');
+const axios = require('axios');
+const cheerio = require('cheerio');
+const { detectPlatform } = require('../models/Product');
+
+const MAX_REDIRECTS = 5;
+
+// Common browser headers to avoid false-positive bot filtering
+const HEADERS = {
+  'User-Agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
+    '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+  'Accept-Language': 'en-IN,en-US;q=0.9,en;q=0.8',
+  Accept:
+    'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+  'Accept-Encoding': 'gzip, deflate, br',
+  'Cache-Control': 'no-cache',
+  'Upgrade-Insecure-Requests': '1',
+};
+
+/**
+ * Check whether an IPv4 or IPv6 address belongs to a private, loopback, or reserved range.
+ */
+const isPrivateIp = (ip) => {
+  if (!ip) return true;
+  const cleaned = ip.replace(/^::ffff:/i, '');
+  const version = net.isIP(cleaned);
+
+  if (version === 4) {
+    const parts = cleaned.split('.').map(Number);
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true; // Link-local / cloud metadata
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+    if (a >= 224) return true; // Multicast / reserved
+    return false;
+  }
+
+  if (version === 6) {
+    const lower = cleaned.toLowerCase();
+    if (lower === '::' || lower === '::1') return true;
+    if (lower.startsWith('fc') || lower.startsWith('fd')) return true; // ULA
+    if (lower.startsWith('fe80:') || lower.startsWith('fe8') || lower.startsWith('fe9') || lower.startsWith('fea') || lower.startsWith('feb')) {
+      return true; // Link-local
+    }
+    return false;
+  }
+
+  return true;
+};
+
+/**
+ * Validate URL platform allowlist and resolve DNS to ensure no SSRF into private IPs.
+ */
+const assertPublicSafeUrl = async (rawUrl) => {
+  const platform = detectPlatform(rawUrl);
+  if (platform === 'unknown') {
+    throw new Error('Blocked URL: only valid public Amazon and Flipkart HTTP(S) URLs are allowed.');
+  }
+
+  const parsed = new URL(rawUrl);
+  const records = await dns.lookup(parsed.hostname, { all: true });
+  if (!records || records.length === 0) {
+    throw new Error('Could not resolve target hostname.');
+  }
+
+  for (const record of records) {
+    if (isPrivateIp(record.address)) {
+      throw new Error('Blocked URL: resolves to a private or reserved IP address.');
+    }
+  }
+};
+
+/**
+ * Parse a numeric price from raw scraped text (e.g. "₹1,499.00", "Rs. 2,999").
+ */
+const parsePriceText = (rawText) => {
+  if (!rawText) return null;
+  const cleaned = String(rawText)
+    .replace(/[₹$€£,]/g, '')
+    .replace(/\b(?:rs\.?|inr)\b/gi, '')
+    .trim();
+
+  const match = cleaned.match(/(\d+(?:\.\d{1,2})?)/);
+  if (!match) return null;
+
+  const value = parseFloat(match[1]);
+  return Number.isFinite(value) && value >= 0 ? value : null;
+};
+
+/**
+ * Detect whether an HTTP response or HTML payload indicates an anti-bot or CAPTCHA block.
+ */
+const detectBotBlock = (status, html) => {
+  if (status === 403 || status === 429 || status === 503) {
+    return `Access blocked by platform (HTTP ${status})`;
+  }
+  if (typeof html !== 'string') return null;
+
+  const lower = html.toLowerCase();
+  const blockSignatures = [
+    'validatecaptcha',
+    'type the characters you see in this image',
+    'enter the characters you see below',
+    "sorry, we just need to make sure you're not a robot",
+    'robot check',
+    'are you a human',
+    'recaptcha',
+    'cf-browser-verification',
+    'px-captcha',
+  ];
+
+  for (const sig of blockSignatures) {
+    if (lower.includes(sig)) {
+      return 'Blocked by platform anti-bot / CAPTCHA protection';
+    }
+  }
+  return null;
+};
+
+/**
+ * Try extracting product name and price from embedded JSON-LD structured data.
+ */
+const extractJsonLdProduct = ($) => {
+  const scripts = $('script[type="application/ld+json"]');
+  for (let i = 0; i < scripts.length; i += 1) {
+    try {
+      const raw = $(scripts[i]).html();
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      const items = Array.isArray(parsed) ? parsed : [parsed];
+
+      for (const item of items) {
+        if (!item || typeof item !== 'object') continue;
+        const type = Array.isArray(item['@type']) ? item['@type'].join(',') : item['@type'];
+        if (type && String(type).toLowerCase().includes('product')) {
+          const offers = Array.isArray(item.offers) ? item.offers[0] : item.offers;
+          const rawPrice = offers?.price ?? offers?.lowPrice;
+          const price = parsePriceText(rawPrice);
+          const name = typeof item.name === 'string' ? item.name.trim() : '';
+          if (price !== null) {
+            return { name, price };
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed JSON-LD blocks
+    }
+  }
+  return null;
+};
+
+/**
+ * Fetch HTML safely with SSRF-checked redirects and HTTP status inspection.
+ */
+const fetchProductPage = async (url, platformLabel, verifyDns = true) => {
+  let currentUrl = url;
+
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    if (verifyDns) {
+      await assertPublicSafeUrl(currentUrl);
+    }
+
+    const response = await axios.get(currentUrl, {
+      headers: HEADERS,
+      timeout: 15000,
+      maxRedirects: 0,
+      validateStatus: (status) => status < 600,
+    });
+
+    if (response.status >= 300 && response.status < 400 && response.headers?.location) {
+      currentUrl = new URL(response.headers.location, currentUrl).toString();
+      continue;
+    }
+
+    const blockReason = detectBotBlock(response.status, response.data);
+    if (blockReason) {
+      throw new Error(`${platformLabel}: ${blockReason}`);
+    }
+
+    if (response.status >= 400) {
+      throw new Error(`${platformLabel} returned HTTP ${response.status}`);
+    }
+
+    return response.data;
+  }
+
+  throw new Error(`${platformLabel}: Too many redirects`);
+};
+
+/**
+ * Extract first matching non-empty text across an ordered selector list.
+ */
+const firstText = ($, selectors) => {
+  for (const selector of selectors) {
+    const text = $(selector).first().text().trim();
+    if (text) return text;
+  }
+  return '';
+};
+
+/**
+ * Scrape Amazon product name and price.
+ */
+const scrapeAmazon = async (url, options = {}) => {
+  try {
+    const html = await fetchProductPage(url, 'Amazon', options.verifyDns !== false);
+    const $ = cheerio.load(html);
+
+    const name =
+      firstText($, ['#productTitle', 'h1.a-size-large', '#title', 'h1']) ||
+      'Amazon Product';
+
+    const priceSelectors = [
+      '#corePriceDisplay_desktop_feature_db .a-price .a-offscreen',
+      '#corePriceDisplay_desktop_feature_db .priceToPay',
+      '#corePrice_feature_div .a-price .a-offscreen',
+      '.priceToPay .a-offscreen',
+      '.priceToPay',
+      '.a-price .a-offscreen',
+      '#priceblock_ourprice',
+      '#priceblock_dealprice',
+      '#price_inside_buybox',
+      '.a-price-whole',
+    ];
+
+    let price = null;
+    for (const selector of priceSelectors) {
+      const candidate = $(selector).first().text().trim();
+      const parsed = parsePriceText(candidate);
+      if (parsed !== null) {
+        price = parsed;
+        break;
+      }
+    }
+
+    if (price === null) {
+      const jsonLd = extractJsonLdProduct($);
+      if (jsonLd) {
+        return { name: name !== 'Amazon Product' ? name : jsonLd.name || name, price: jsonLd.price };
+      }
+      throw new Error('Could not extract Amazon price. Page structure may have changed or item is unavailable.');
+    }
+
+    return { name, price };
+  } catch (err) {
+    console.error(`[Scraper] Amazon error for ${url}:`, err.message);
+    throw new Error(`Amazon scrape failed: ${err.message}`);
+  }
+};
+
+/**
+ * Scrape Flipkart product name and price.
+ */
+const scrapeFlipkart = async (url, options = {}) => {
+  try {
+    const html = await fetchProductPage(url, 'Flipkart', options.verifyDns !== false);
+    const $ = cheerio.load(html);
+
+    const name =
+      firstText($, ['span.VU-ZEz', 'span.B_NuCI', 'h1._9E25nV', 'h1.yhB1nd', 'h1']) ||
+      'Flipkart Product';
+
+    const priceSelectors = [
+      'div.Nx9bqj.CxhGGd',
+      'div.Nx9bqj._4b5DiR',
+      'div.Nx9bqj',
+      'div._30jeq3._16Jk6d',
+      'div._30jeq3',
+      '._1vC4OE._3qQ9m1',
+    ];
+
+    let price = null;
+    for (const selector of priceSelectors) {
+      const candidate = $(selector).first().text().trim();
+      const parsed = parsePriceText(candidate);
+      if (parsed !== null) {
+        price = parsed;
+        break;
+      }
+    }
+
+    if (price === null) {
+      const jsonLd = extractJsonLdProduct($);
+      if (jsonLd) {
+        return { name: name !== 'Flipkart Product' ? name : jsonLd.name || name, price: jsonLd.price };
+      }
+      throw new Error('Could not extract Flipkart price. Page structure may have changed or item is unavailable.');
+    }
+
+    return { name, price };
+  } catch (err) {
+    console.error(`[Scraper] Flipkart error for ${url}:`, err.message);
+    throw new Error(`Flipkart scrape failed: ${err.message}`);
+  }
+};
+
+/**
+ * Main scraper dispatcher.
+ */
+const scrapePrice = async (url, options = {}) => {
+  const platform = detectPlatform(url);
+  if (platform === 'amazon') {
+    return scrapeAmazon(url, options);
+  }
+  if (platform === 'flipkart') {
+    return scrapeFlipkart(url, options);
+  }
+  throw new Error('Unsupported platform. Only valid Amazon and Flipkart HTTP(S) URLs are supported.');
+};
+
+module.exports = {
+  scrapePrice,
+  scrapeAmazon,
+  scrapeFlipkart,
+  parsePriceText,
+  detectBotBlock,
+  isPrivateIp,
+  assertPublicSafeUrl,
+};

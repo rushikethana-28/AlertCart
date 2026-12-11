@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: alertcart
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: ENABLE_CRON
+        value: "true"
+      - key: RUN_INITIAL_CHECK
+        value: "true"
+      - key: CRON_SCHEDULE
+        value: "0 */6 * * *"
+      - key: MONGO_URI
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_USER
+        sync: false
+      - key: EMAIL_PASS
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
+      - key: ADMIN_API_KEY
+        generateValue: true

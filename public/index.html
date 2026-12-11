@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AlertCart – Price Drop Notifier</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛒</text></svg>" />
+</head>
+<body>
+
+  <!-- HEADER -->
+  <header class="header">
+    <div class="header-inner">
+      <div class="logo">🛒 AlertCart</div>
+      <p class="tagline">Track prices. Get notified. Save money.</p>
+    </div>
+  </header>
+
+  <!-- STATS BAR -->
+  <div class="stats-bar">
+    <div class="stat-item">
+      <span class="stat-num" id="stat-total">0</span>
+      <span class="stat-label">Products Tracked</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-num" id="stat-alerted">0</span>
+      <span class="stat-label">Alerts Sent</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-num" id="stat-amazon">0</span>
+      <span class="stat-label">Amazon</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-num" id="stat-flipkart">0</span>
+      <span class="stat-label">Flipkart</span>
+    </div>
+  </div>
+
+  <!-- MAIN LAYOUT -->
+  <main class="main-container">
+
+    <!-- ADD PRODUCT FORM -->
+    <section class="card form-section">
+      <h2>➕ Add Product to Track</h2>
+      <div id="form-alert" class="alert hidden"></div>
+      <form id="addProductForm">
+        <div class="form-group">
+          <label for="productURL">Product URL <span class="req">*</span></label>
+          <input type="url" id="productURL" placeholder="https://www.amazon.in/dp/... or https://www.flipkart.com/..." required />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="targetPrice">Target Price (₹) <span class="req">*</span></label>
+            <input type="number" id="targetPrice" placeholder="e.g. 1499" min="1" required />
+          </div>
+          <div class="form-group">
+            <label for="userEmail">Alert Email <span class="req">*</span></label>
+            <input type="email" id="userEmail" placeholder="you@example.com" required />
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary" id="addBtn">
+          <span id="addBtnText">🔍 Add & Check Price</span>
+          <span id="addBtnLoader" class="hidden">⏳ Checking price...</span>
+        </button>
+      </form>
+    </section>
+
+    <!-- PRODUCT LIST -->
+    <section class="card list-section">
+      <div class="list-header">
+        <h2>📦 Tracked Products</h2>
+        <button class="btn btn-sm" onclick="loadProducts()">🔄 Refresh</button>
+      </div>
+      <div id="productList">
+        <div class="empty-state">
+          <div class="empty-icon">📭</div>
+          <p>No products tracked yet. Add your first product above!</p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- EDIT MODAL -->
+  <div id="editModal" class="modal-overlay hidden">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>✏️ Update Product</h3>
+        <button class="modal-close" onclick="closeModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="editId" />
+        <div class="form-group">
+          <label>New Target Price (₹)</label>
+          <input type="number" id="editTargetPrice" placeholder="Enter new target price" />
+        </div>
+        <div class="form-group">
+          <label>New Alert Email</label>
+          <input type="email" id="editUserEmail" placeholder="Enter new email" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-primary" onclick="saveEdit()">Save Changes</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toast" class="toast hidden"></div>
+
+  <footer class="footer">
+    <p>🛒 AlertCart &nbsp;|&nbsp; Final Year DevOps Project &nbsp;|&nbsp; Built with Node.js, MongoDB, Docker & Jenkins</p>
+  </footer>
+
+  <script src="/js/app.js"></script>
+</body>
+</html>
