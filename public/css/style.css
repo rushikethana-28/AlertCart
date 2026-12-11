@@ -599,6 +599,24 @@ h1, h2, h3, .brand-name, .kpi-num {
 
 .setting-label { font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; font-weight: 600; }
 .setting-value { font-size: 1rem; font-weight: 700; margin-top: 5px; }
+.perf-good { color: var(--success); }
+.perf-breakdown {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+  font-size: 0.88rem;
+  color: var(--text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.perf-chip {
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 14px;
+  color: var(--text);
+  font-weight: 600;
+}
 
 .admin-check-box {
   border-top: 1px solid var(--border);
