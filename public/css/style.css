@@ -460,6 +460,7 @@ h1, h2, h3, .brand-name, .kpi-num {
 }
 .badge-amazon { background: #fff3e0; color: #e65100; }
 .badge-flipkart { background: #e3f2fd; color: #1565c0; }
+.badge-store { background: #ccfbf1; color: #0f766e; }
 .badge-notified { background: #dcfce7; color: #15803d; }
 .badge-unknown { background: #f1f5f9; color: #64748b; }
 
