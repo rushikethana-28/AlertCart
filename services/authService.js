@@ -24,7 +24,7 @@ const timingSafeEqualString = (a, b) => {
 const verifyAdminCredentials = (email, password) => {
   if (!isAdminLoginConfigured()) return false;
   const expectedEmail = process.env.ADMIN_EMAIL.trim().toLowerCase();
-  const expectedPass = process.env.ADMIN_PASSWORD;
+  const expectedPass = process.env.ADMIN_PASSWORD.trim();
   const providedEmail = String(email ?? '').trim().toLowerCase();
   const providedPass = String(password ?? '');
 
